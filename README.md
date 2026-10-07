@@ -1,5 +1,7 @@
 # SannDrive
 
+![SannDrive desktop and mobile application](docs/images/sanndrive-banner.png)
+
 A personal cloud drive **powered by the Telegram API** — store your files in your own Telegram cloud (Saved Messages): up to **2 GB per file** (4 GB with Telegram Premium), with no storage cap, no third-party server, and a clean Drive-style UI instead of a chat.
 
 > ⚠️ **Alpha / work in progress.** SannDrive is an independent app and is **not affiliated with Telegram**. Your files live in *your own* Telegram account; it is **not a backup service** — if your Telegram account is lost, the files go with it. Telegram may place accounts using unofficial clients under extra review, so use a reasonable pace (SannDrive throttles for you — see [Ban-safety](#ban-safety)).
