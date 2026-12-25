@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +14,7 @@ import '../../shared/controllers/auth_controller.dart';
 import '../../shared/controllers/drive_controller.dart';
 import '../../shared/models/drive_item.dart';
 import '../../shared/services/download/downloads.dart';
+import '../../shared/services/upload/picked_files.dart';
 import '../../shared/services/upload/upload_queue.dart';
 import '../../theme/desktop_theme.dart';
 import '../common/drive_actions.dart';
@@ -160,12 +162,7 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
       });
 
   Future<void> _pickAndUpload() async {
-    final result = await FilePicker.platform.pickFiles(allowMultiple: true);
-    if (result == null) return;
-    final paths = [
-      for (final f in result.files)
-        if (f.path != null) f.path!
-    ];
+    final paths = await pickUploadPaths();
     if (paths.isEmpty) return;
     ref.read(uploadQueueProvider.notifier).addFiles(paths,
         parentId: ref.read(driveControllerProvider).folderId);
@@ -225,8 +222,12 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
   Future<void> _downloadSelected() async {
     final files = [for (final it in _selectedItems) if (!it.isFolder) it];
     if (files.isEmpty) return;
-    if (files.length == 1) {
-      await deliverFile(context, ref, files.single);
+    // The browser saves each file as its own download.
+    if (files.length == 1 || kIsWeb) {
+      for (final f in files) {
+        if (!mounted) return;
+        await deliverFile(context, ref, f);
+      }
       return;
     }
     final dir = await FilePicker.platform
@@ -376,11 +377,14 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
         child: DropTarget(
           onDragEntered: (_) => setState(() => _dragging = true),
           onDragExited: (_) => setState(() => _dragging = false),
-          onDragDone: (detail) {
+          onDragDone: (detail) async {
             setState(() => _dragging = false);
-            ref.read(uploadQueueProvider.notifier).addFiles(
-                [for (final f in detail.files) f.path],
-                parentId: ref.read(driveControllerProvider).folderId);
+            final parentId = ref.read(driveControllerProvider).folderId;
+            final paths = await droppedUploadPaths(detail);
+            if (!mounted || paths.isEmpty) return;
+            ref
+                .read(uploadQueueProvider.notifier)
+                .addFiles(paths, parentId: parentId);
           },
           child: Stack(
             children: [
@@ -638,8 +642,10 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
             menuChildren: [
               _menuButton(scheme, Iconsax.document_upload, 'Upload files',
                   onPressed: _pickAndUpload),
-              _menuButton(scheme, Iconsax.folder_open, 'Upload folder',
-                  onPressed: () => uploadFolder(context, ref)),
+              // Browsers don't hand out folder paths.
+              if (!kIsWeb)
+                _menuButton(scheme, Iconsax.folder_open, 'Upload folder',
+                    onPressed: () => uploadFolder(context, ref)),
               _menuButton(scheme, Iconsax.folder_add, 'New folder',
                   onPressed: _createFolder),
             ],

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../controllers/auth_controller.dart';
@@ -69,7 +70,9 @@ class DownloadsController extends StateNotifier<Map<String, DownloadTask>> {
     FutureOr<void> Function(String itemId, String path)? onDownloaded,
     bool Function(String path)? exists,
   })  : _onDownloaded = onDownloaded,
-        _exists = exists ?? ((path) => File(path).existsSync()),
+        // In the browser TDLib's files live in tdweb's storage, not on a
+        // file system; asking TDLib again is cheap.
+        _exists = exists ?? ((path) => !kIsWeb && File(path).existsSync()),
         super(const {});
 
   final TgClient _client;

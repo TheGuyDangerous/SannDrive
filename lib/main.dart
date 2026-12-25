@@ -1,11 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
-import 'shared/core/form_factor.dart';
+import 'shared/core/platform_init.dart';
 import 'shared/services/telegram/td_transport_loader.dart';
 
 void _configureTdlib() {
@@ -27,23 +25,7 @@ Future<void> main() async {
 
   _configureTdlib();
 
-  if (isDesktopPlatform) {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-    await windowManager.ensureInitialized();
-    await windowManager.waitUntilReadyToShow(
-      const WindowOptions(
-        size: Size(1180, 760),
-        minimumSize: Size(900, 620),
-        center: true,
-        title: 'SannDrive',
-      ),
-      () async {
-        await windowManager.show();
-        await windowManager.focus();
-      },
-    );
-  }
+  await initPlatform();
 
   runApp(const ProviderScope(child: SannDriveApp()));
 }

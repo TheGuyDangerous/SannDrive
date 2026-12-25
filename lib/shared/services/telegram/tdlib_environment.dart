@@ -9,6 +9,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/env.dart';
+import 'td_transport_loader.dart';
+import 'tdweb/tdweb_transport.dart';
 
 /// Where TDLib keeps its data and how the app describes itself to Telegram.
 abstract interface class TdlibEnvironment {
@@ -118,8 +120,11 @@ class AppTdlibEnvironment implements TdlibEnvironment {
   final DatabaseKeyStore _keys;
   Future<String>? _root;
 
-  Future<String> _rootDir() =>
-      _root ??= getApplicationSupportDirectory().then((dir) => dir.path);
+  // In the browser tdweb replaces both directories with its own IndexedDB
+  // file systems, so any name will do.
+  Future<String> _rootDir() => _root ??= kIsWeb
+      ? Future.value('')
+      : getApplicationSupportDirectory().then((dir) => dir.path);
 
   @override
   Future<String> databaseDirectory() async => p.join(await _rootDir(), 'tdlib');
@@ -133,6 +138,11 @@ class AppTdlibEnvironment implements TdlibEnvironment {
 
   @override
   Future<void> wipeDatabase() async {
+    if (kIsWeb) {
+      final transport = openTdTransport();
+      if (transport is TdwebTransport) await transport.wipeStorage();
+      return;
+    }
     for (final path in [await databaseDirectory(), await filesDirectory()]) {
       final dir = Directory(path);
       if (await dir.exists()) await dir.delete(recursive: true);

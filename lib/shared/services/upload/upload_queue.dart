@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +7,7 @@ import '../../controllers/drive_controller.dart';
 import '../../models/drive_item.dart';
 import '../../models/upload_item.dart';
 import '../telegram/tg_client.dart';
+import 'picked_files.dart';
 
 final uploadQueueProvider =
     StateNotifierProvider<UploadQueue, List<UploadTask>>((ref) {
@@ -32,21 +32,13 @@ class _Canceled {
   const _Canceled();
 }
 
-int _fileSize(String path) {
-  try {
-    return File(path).lengthSync();
-  } catch (_) {
-    return 0;
-  }
-}
-
 class UploadQueue extends StateNotifier<List<UploadTask>> {
   UploadQueue(
     this._client, {
     this.minStartGap = const Duration(milliseconds: 1200),
     int Function(String path)? sizeOf,
     void Function(UploadTask task, SavedFile file)? onCompleted,
-  })  : _sizeOf = sizeOf ?? _fileSize,
+  })  : _sizeOf = sizeOf ?? localFileSize,
         _onCompleted = onCompleted,
         super(const []);
 

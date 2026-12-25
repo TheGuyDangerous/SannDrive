@@ -1,16 +1,19 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
 import '../../shared/controllers/drive_controller.dart';
+import '../../shared/controllers/setup_controller.dart';
 import '../../shared/core/form_factor.dart';
 import '../../shared/models/drive_item.dart';
 import '../../shared/services/download/downloads.dart';
 import '../../shared/services/drive/drive_caption.dart';
+import '../../shared/services/telegram/tdweb/tdweb_transport.dart';
 import '../../shared/services/upload/upload_queue.dart';
 
 void showDriveMessage(BuildContext context, String message) {
@@ -226,7 +229,8 @@ Future<List<String>?> promptTags(BuildContext context, DriveItem item) async {
 }
 
 /// Downloads [item] and hands it to the user: a save dialog on desktop, the
-/// share sheet (Save to Files, other apps) on phones.
+/// share sheet (Save to Files, other apps) on phones, a browser download on
+/// the web.
 Future<void> deliverFile(
     BuildContext context, WidgetRef ref, DriveItem item) async {
   final downloads = ref.read(downloadsProvider.notifier);
@@ -244,6 +248,17 @@ Future<void> deliverFile(
     return;
   }
   if (!context.mounted) return;
+  if (kIsWeb) {
+    try {
+      await saveDownloadInBrowser(
+          ref.read(tdTransportProvider), local, item.name);
+    } catch (_) {
+      if (context.mounted) {
+        showDriveMessage(context, 'Couldn\'t save ${item.name}. Try again.');
+      }
+    }
+    return;
+  }
   if (target != null) {
     try {
       await File(local).copy(target);

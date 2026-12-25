@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'app_credentials_dialog.dart';
@@ -55,7 +56,11 @@ class _SetupMessage extends StatelessWidget {
 
 /// Shown by builds compiled without TG_API_ID / TG_API_HASH.
 class NoCredentialsScreen extends StatelessWidget {
-  const NoCredentialsScreen({super.key});
+  const NoCredentialsScreen({super.key, this.forWeb = kIsWeb});
+
+  /// The web app: visitors can't download another build, they wait for the
+  /// site to be redeployed with credentials.
+  final bool forWeb;
 
   @override
   Widget build(BuildContext context) {
@@ -63,11 +68,17 @@ class NoCredentialsScreen extends StatelessWidget {
       child: Builder(
         builder: (context) => _SetupMessage(
           title: 'This build has no Telegram app credentials',
-          body: 'SannDrive needs the app\'s Telegram api_id and api_hash to '
-              'connect, and this build was compiled without them. Official '
-              'releases include them, so download one of those to sign in.',
+          body: forWeb
+              ? 'SannDrive needs the app\'s Telegram api_id and api_hash to '
+                  'connect, and this version of the web app was built '
+                  'without them. Your account is fine; sign-in opens here '
+                  'once a build with credentials is published.'
+              : 'SannDrive needs the app\'s Telegram api_id and api_hash to '
+                  'connect, and this build was compiled without them. '
+                  'Official releases include them, so download one of those '
+                  'to sign in.',
           details: 'Building it yourself? Pass them at build time:\n'
-              'flutter build <target> \\\n'
+              'flutter build ${forWeb ? 'web' : '<target>'} \\\n'
               '  --dart-define=TG_API_ID=<id> \\\n'
               '  --dart-define=TG_API_HASH=<hash>',
           action: TextButton(
@@ -80,12 +91,26 @@ class NoCredentialsScreen extends StatelessWidget {
   }
 }
 
-/// Shown when the TDLib native library isn't bundled for this platform.
+/// Shown when the TDLib native library isn't bundled for this platform, or
+/// on the web when the browser can't run tdweb.
 class EngineUnavailableScreen extends StatelessWidget {
-  const EngineUnavailableScreen({super.key});
+  const EngineUnavailableScreen({super.key, this.forWeb = kIsWeb});
+
+  final bool forWeb;
 
   @override
   Widget build(BuildContext context) {
+    if (forWeb) {
+      return const AuthShell(
+        child: _SetupMessage(
+          title: 'This browser can\'t run Telegram',
+          body: 'SannDrive runs TDLib, Telegram\'s own library, inside the '
+              'page. That needs WebAssembly, web workers and IndexedDB. Try '
+              'an up-to-date Safari, Chrome, Firefox or Edge, outside private '
+              'browsing.',
+        ),
+      );
+    }
     return const AuthShell(
       child: _SetupMessage(
         title: 'Telegram engine missing',
