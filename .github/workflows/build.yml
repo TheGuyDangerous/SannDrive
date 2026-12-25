@@ -196,7 +196,10 @@ jobs:
             SannDrive-Setup.exe
           if-no-files-found: error
 
-  macos:
+  apple:
+    # macOS and iOS share one runner: hosted macOS capacity is scarce and a
+    # second queued job is a second chance of "not acquired by a runner".
+    name: macos + ios
     needs: [analyze, version]
     runs-on: macos-26
     steps:
@@ -210,7 +213,7 @@ jobs:
         with:
           path: .tdlib-cache
           key: tdlib-apple-${{ hashFiles('tool/tdlib/versions.env') }}
-      - run: bash tool/tdlib/fetch.sh macos
+      - run: bash tool/tdlib/fetch.sh macos ios
       - name: Build macOS release
         env:
           BUILD_NAME: ${{ needs.version.outputs.name }}
@@ -247,22 +250,6 @@ jobs:
           name: macos
           path: SannDrive-macos.dmg
           if-no-files-found: error
-
-  ios:
-    needs: [analyze, version]
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - uses: actions/cache@v6
-        with:
-          path: .tdlib-cache
-          key: tdlib-apple-${{ hashFiles('tool/tdlib/versions.env') }}
-      - run: bash tool/tdlib/fetch.sh ios
       - name: Build iOS release (unsigned)
         env:
           BUILD_NAME: ${{ needs.version.outputs.name }}
@@ -293,7 +280,7 @@ jobs:
 
   release:
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [actionlint, test, version, android, windows, macos, ios]
+    needs: [actionlint, test, version, android, windows, apple]
     runs-on: ubuntu-latest
     permissions:
       contents: write
