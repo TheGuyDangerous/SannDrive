@@ -50,7 +50,14 @@ abstract interface class SecretStore {
 }
 
 class PlatformSecretStore implements SecretStore {
-  const PlatformSecretStore([this._storage = const FlutterSecureStorage()]);
+  const PlatformSecretStore([this._storage = defaultStorage]);
+
+  /// macOS uses the login keychain, not the data protection keychain: the
+  /// latter needs the keychain-access-groups entitlement, which only apps
+  /// signed by a development team may carry, and the DMG is ad-hoc signed.
+  static const defaultStorage = FlutterSecureStorage(
+    mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+  );
 
   final FlutterSecureStorage _storage;
 

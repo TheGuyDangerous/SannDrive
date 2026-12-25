@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanndrive/shared/services/telegram/tdlib_environment.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -54,6 +55,12 @@ void main() {
     expect(await keys.load(), '');
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool(DatabaseKeyStore.storedFlag), isNull);
+  });
+
+  test('macOS keeps the key in the login keychain, which ad-hoc builds can use',
+      () {
+    final options = PlatformSecretStore.defaultStorage.mOptions as MacOsOptions;
+    expect(options.usesDataProtectionKeychain, isFalse);
   });
 
   test('a locked keychain after a key was stored is an error, not a reset',
