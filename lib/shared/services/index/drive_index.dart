@@ -3,13 +3,37 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 
 import '../../models/drive_item.dart';
+import '../../models/file_category.dart';
+
+class CategoryUsage {
+  final int files;
+  final int bytes;
+  const CategoryUsage(this.files, this.bytes);
+}
+
+class StorageStats {
+  final int files;
+  final int bytes;
+  final Map<FileCategory, CategoryUsage> byCategory;
+
+  const StorageStats({
+    this.files = 0,
+    this.bytes = 0,
+    this.byCategory = const {},
+  });
+
+  CategoryUsage of(FileCategory c) =>
+      byCategory[c] ?? const CategoryUsage(0, 0);
+}
 
 class DriveIndex {
   DriveIndex({sqflite.DatabaseFactory? factory, String? dbPath})
       : _factory = factory,
         _dbPath = dbPath;
 
-  static const _version = 1;
+  // v2 drops everything cached by v1, which mixed in the sample data of
+  // the old demo mode; the index is rebuilt from Telegram.
+  static const _version = 2;
 
   final sqflite.DatabaseFactory? _factory;
   final String? _dbPath;
@@ -42,6 +66,9 @@ CREATE TABLE items(
   caption_tag TEXT
 )''');
           await db.execute('CREATE INDEX idx_items_parent ON items(parent_id)');
+        },
+        onUpgrade: (db, from, to) async {
+          if (from < 2) await db.delete('items');
         },
       ),
     );
@@ -153,16 +180,37 @@ CREATE TABLE items(
     return [for (final r in rows) _fromRow(r)];
   }
 
-  Future<void> seedIfEmpty() async {
+  Future<StorageStats> stats() async {
     final db = await _db;
-    final count = sqflite.Sqflite.firstIntValue(
-        await db.rawQuery('SELECT COUNT(*) FROM items'));
-    if (count != null && count > 0) return;
-    final batch = db.batch();
-    for (final item in _seedItems) {
-      batch.insert('items', _toRow(item));
+    final rows = await db.rawQuery(
+        'SELECT ext, COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS bytes '
+        'FROM items WHERE is_folder = 0 GROUP BY ext');
+    var files = 0;
+    var bytes = 0;
+    final counts = <FileCategory, int>{};
+    final sizes = <FileCategory, int>{};
+    for (final row in rows) {
+      final category = fileCategoryOf(row['ext'] as String? ?? '');
+      final n = (row['n'] as num?)?.toInt() ?? 0;
+      final b = (row['bytes'] as num?)?.toInt() ?? 0;
+      files += n;
+      bytes += b;
+      counts[category] = (counts[category] ?? 0) + n;
+      sizes[category] = (sizes[category] ?? 0) + b;
     }
-    await batch.commit(noResult: true);
+    return StorageStats(
+      files: files,
+      bytes: bytes,
+      byCategory: {
+        for (final c in counts.keys) c: CategoryUsage(counts[c]!, sizes[c]!),
+      },
+    );
+  }
+
+  /// Forgets everything, e.g. after signing out.
+  Future<void> clear() async {
+    final db = await _db;
+    await db.delete('items');
   }
 
   Future<void> close() async {
@@ -172,93 +220,3 @@ CREATE TABLE items(
     await db.close();
   }
 }
-
-final _seedItems = <DriveItem>[
-  DriveItem(
-      id: 'f-docs',
-      name: 'Documents',
-      isFolder: true,
-      modified: DateTime(2026, 7, 10)),
-  DriveItem(
-      id: 'r1',
-      name: 'Aurora timelapse.mp4',
-      size: 734003200,
-      modified: DateTime(2026, 7, 12),
-      ext: 'mp4'),
-  DriveItem(
-      id: 'r2',
-      name: 'Coastline drone reel.mov',
-      size: 1288490188,
-      modified: DateTime(2026, 7, 8),
-      ext: 'mov'),
-  DriveItem(
-      id: 'r3',
-      name: 'Podcast episode 12.mp3',
-      size: 58720256,
-      modified: DateTime(2026, 7, 5),
-      ext: 'mp3'),
-  DriveItem(
-      id: 'r4',
-      name: 'Berlin trip 001.jpg',
-      size: 4404019,
-      modified: DateTime(2026, 6, 28),
-      ext: 'jpg'),
-  DriveItem(
-      id: 'r5',
-      name: 'Product hero.png',
-      size: 8912896,
-      modified: DateTime(2026, 7, 13),
-      ext: 'png'),
-  DriveItem(
-      id: 'r6',
-      name: 'Quarterly report.pdf',
-      size: 2202009,
-      modified: DateTime(2026, 7, 1),
-      ext: 'pdf'),
-  DriveItem(
-      id: 'r7',
-      name: 'Design system spec.pdf',
-      size: 11534336,
-      modified: DateTime(2026, 6, 21),
-      ext: 'pdf'),
-  DriveItem(
-      id: 'r8',
-      name: 'Website backup.zip',
-      size: 3435973836,
-      modified: DateTime(2026, 6, 14),
-      ext: 'zip'),
-  DriveItem(
-      id: 'r9',
-      name: 'Lecture notes.txt',
-      size: 24576,
-      modified: DateTime(2026, 7, 3),
-      ext: 'txt'),
-  DriveItem(
-      id: 'd1',
-      name: 'Resume 2026.pdf',
-      parentId: 'f-docs',
-      size: 512000,
-      modified: DateTime(2026, 6, 30),
-      ext: 'pdf'),
-  DriveItem(
-      id: 'd2',
-      name: 'Tax statement.pdf',
-      parentId: 'f-docs',
-      size: 1153433,
-      modified: DateTime(2026, 6, 18),
-      ext: 'pdf'),
-  DriveItem(
-      id: 'd3',
-      name: 'Meeting notes.md',
-      parentId: 'f-docs',
-      size: 8192,
-      modified: DateTime(2026, 7, 11),
-      ext: 'md'),
-  DriveItem(
-      id: 'd4',
-      name: 'Invoice template.docx',
-      parentId: 'f-docs',
-      size: 76800,
-      modified: DateTime(2026, 5, 27),
-      ext: 'docx'),
-];

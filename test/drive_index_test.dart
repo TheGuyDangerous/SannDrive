@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:sanndrive/shared/models/drive_item.dart';
+import 'package:sanndrive/shared/models/file_category.dart';
 import 'package:sanndrive/shared/services/index/drive_index.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -9,8 +13,8 @@ void main() {
   late DriveIndex index;
 
   setUp(() {
-    index = DriveIndex(
-        factory: databaseFactoryFfi, dbPath: inMemoryDatabasePath);
+    index =
+        DriveIndex(factory: databaseFactoryFfi, dbPath: inMemoryDatabasePath);
   });
 
   tearDown(() => index.close());
@@ -95,26 +99,63 @@ void main() {
   test('recent lists files only, newest first', () async {
     await index.insert(folder('f1', 'Docs'));
     await index.insert(file('a', 'old.txt', modified: DateTime(2026, 6, 1)));
-    await index
-        .insert(file('b', 'new.txt', modified: DateTime(2026, 7, 10)));
+    await index.insert(file('b', 'new.txt', modified: DateTime(2026, 7, 10)));
 
     final recent = await index.recent();
     expect([for (final i in recent) i.id], ['b', 'a']);
   });
 
-  test('seedIfEmpty populates once and never overwrites', () async {
-    await index.seedIfEmpty();
-    final root = await index.children(null);
-    expect(root, isNotEmpty);
-    expect(root.where((i) => i.isFolder).map((i) => i.name),
-        contains('Documents'));
+  test('stats sum files and bytes per category', () async {
+    await index.insert(folder('f1', 'Docs'));
+    await index.insert(file('a', 'clip.mp4', size: 100));
+    await index.insert(file('b', 'song.MP3', size: 20));
+    await index.insert(file('c', 'notes.pdf', size: 5, parentId: 'f1'));
+    await index.insert(file('d', 'readme.pdf', size: 7));
+    await index.insert(file('e', 'blob', size: 1));
 
-    final docs = root.firstWhere((i) => i.name == 'Documents');
-    expect(await index.children(docs.id), isNotEmpty);
+    final stats = await index.stats();
+    expect(stats.files, 5);
+    expect(stats.bytes, 133);
+    expect(stats.of(FileCategory.video).bytes, 100);
+    expect(stats.of(FileCategory.document).files, 2);
+    expect(stats.of(FileCategory.document).bytes, 12);
+    expect(stats.of(FileCategory.other).files, 1);
+    expect(stats.of(FileCategory.archive).files, 0);
+  });
 
-    await index.delete(root.first.id);
-    final after = await index.children(null);
-    await index.seedIfEmpty();
-    expect(await index.children(null), hasLength(after.length));
+  test('clear forgets every item', () async {
+    await index.insert(folder('f1', 'Docs'));
+    await index.insert(file('a', 'x.txt', parentId: 'f1'));
+    await index.clear();
+    expect(await index.children(null), isEmpty);
+    expect(await index.item('a'), isNull);
+  });
+
+  test('upgrading from v1 drops the old cache (including demo samples)',
+      () async {
+    final dir = Directory.systemTemp.createTempSync('sanndrive-index');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = p.join(dir.path, 'drive_index.db');
+    final v1 = await databaseFactoryFfi.openDatabase(path,
+        options: OpenDatabaseOptions(
+          version: 1,
+          onCreate: (db, _) async {
+            await db.execute('CREATE TABLE items(id TEXT PRIMARY KEY, '
+                'name TEXT NOT NULL, is_folder INTEGER NOT NULL DEFAULT 0, '
+                'parent_id TEXT, size_bytes INTEGER NOT NULL DEFAULT 0, '
+                'modified_ms INTEGER NOT NULL, ext TEXT NOT NULL DEFAULT \'\', '
+                'tg_message_id INTEGER, caption_tag TEXT)');
+            await db.insert('items', {
+              'id': 'r1',
+              'name': 'Aurora timelapse.mp4',
+              'modified_ms': 0,
+            });
+          },
+        ));
+    await v1.close();
+
+    final upgraded = DriveIndex(factory: databaseFactoryFfi, dbPath: path);
+    expect(await upgraded.children(null), isEmpty);
+    await upgraded.close();
   });
 }
