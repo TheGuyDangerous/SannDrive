@@ -49,6 +49,7 @@ dependencies:
   google_fonts: ^8.0.0
   iconsax: ^0.0.8
   shimmer: ^3.0.0
+  flutter_secure_storage: ^10.3.4
 
 dev_dependencies:
   flutter_test:
