@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanndrive/shared/models/upload_item.dart';
-import 'package:sanndrive/shared/services/telegram/auth.dart';
 import 'package:sanndrive/shared/services/telegram/tg_client.dart';
 import 'package:sanndrive/shared/services/upload/upload_queue.dart';
 
-class StubClient implements TgClient {
+import 'support/fake_tg_client.dart';
+import 'support/wait.dart';
+
+class StubClient extends FakeTgClient {
   StubClient({this.floodOnce = false, this.failOncePaths = const {}});
 
   final bool floodOnce;
@@ -41,42 +43,6 @@ class StubClient implements TgClient {
     } finally {
       concurrent--;
     }
-  }
-
-  @override
-  Stream<AuthStep> get authSteps => const Stream.empty();
-
-  @override
-  Future<void> initialize() async {}
-
-  @override
-  Future<void> setPhone(String phone) async {}
-
-  @override
-  Future<void> checkCode(String code) async {}
-
-  @override
-  Future<void> checkPassword(String password) async {}
-
-  @override
-  Future<void> logOut() async {}
-
-  @override
-  void dispose() {}
-}
-
-Future<void> waitUntil(
-  bool Function() condition, {
-  Duration timeout = const Duration(seconds: 5),
-}) async {
-  var waited = Duration.zero;
-  const step = Duration(milliseconds: 10);
-  while (!condition()) {
-    if (waited >= timeout) {
-      fail('condition not met within $timeout');
-    }
-    await Future<void>.delayed(step);
-    waited += step;
   }
 }
 
@@ -128,8 +94,7 @@ void main() {
     );
     queue.addFiles(['a.bin']);
 
-    await waitUntil(
-        () => queue.tasks.single.status == UploadStatus.paused);
+    await waitUntil(() => queue.tasks.single.status == UploadStatus.paused);
     expect(queue.tasks.single.floodWaitUntilEpochMs, isNotNull);
     expect(queue.isCoolingDown, isTrue);
     expect(queue.cooldownRemaining, greaterThan(Duration.zero));
@@ -150,8 +115,7 @@ void main() {
     );
     queue.addFiles(['bad.bin']);
 
-    await waitUntil(
-        () => queue.tasks.single.status == UploadStatus.failed);
+    await waitUntil(() => queue.tasks.single.status == UploadStatus.failed);
     expect(queue.tasks.single.error, isNotNull);
     expect(queue.tasks.single.error, isNot(contains('boom')));
 
@@ -173,8 +137,7 @@ void main() {
     final second = queue.tasks[1].id;
     queue.cancel(second);
 
-    await waitUntil(
-        () => queue.tasks.first.status == UploadStatus.done);
+    await waitUntil(() => queue.tasks.first.status == UploadStatus.done);
     expect(queue.tasks[1].status, UploadStatus.canceled);
     expect(client.startPaths, ['a.bin']);
 

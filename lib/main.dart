@@ -6,23 +6,26 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'shared/core/form_factor.dart';
-import 'shared/services/telegram/tdlib_ffi.dart';
+import 'shared/services/telegram/td_transport_loader.dart';
 
-void _logTdlibStatus() {
-  final td = TdLib.tryLoad();
+void _configureTdlib() {
+  final td = openTdTransport();
   if (td == null) {
-    debugPrint('tdjson: not bundled, demo engine only');
+    debugPrint('tdjson: not bundled in this build');
     return;
   }
+  // TDLib logs to stderr; keep it to errors and warnings.
   td.execute({'@type': 'setLogVerbosityLevel', 'new_verbosity_level': 1});
-  final version = td.execute({'@type': 'getOption', 'name': 'version'});
-  debugPrint('tdjson: loaded, TDLib version ${version?['value']}');
+  if (kDebugMode) {
+    final version = td.execute({'@type': 'getOption', 'name': 'version'});
+    debugPrint('tdjson: loaded, TDLib version ${version?['value']}');
+  }
 }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  if (kDebugMode) _logTdlibStatus();
+  _configureTdlib();
 
   if (isDesktopPlatform) {
     sqfliteFfiInit();
