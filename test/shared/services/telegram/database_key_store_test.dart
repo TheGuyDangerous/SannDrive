@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanndrive/shared/services/telegram/tdlib_environment.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -43,17 +44,28 @@ void main() {
         isNot(await DatabaseKeyStore(FakeSecretStore()).load()));
   });
 
-  test('without usable secure storage the database stays unencrypted',
+  test('without usable secure storage it says so instead of going unencrypted',
       () async {
     secrets.failing = true;
-    expect(await keys.load(), '');
-  });
-
-  test('storage that silently drops writes is treated as unusable', () async {
-    secrets.dropWrites = true;
-    expect(await keys.load(), '');
+    await expectLater(keys.load(), throwsA(isA<SecureStorageUnavailable>()));
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool(DatabaseKeyStore.storedFlag), isNull);
+  });
+
+  test('storage that silently drops writes is reported as unusable', () async {
+    secrets.dropWrites = true;
+    final error =
+        await keys.load().then<Object?>((_) => null, onError: (Object e) => e);
+    expect(error, isA<SecureStorageUnavailable>());
+    expect(error.toString(), contains('keychain'));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(DatabaseKeyStore.storedFlag), isNull);
+  });
+
+  test('macOS keeps the key in the login keychain, which ad-hoc builds can use',
+      () {
+    final options = PlatformSecretStore.defaultStorage.mOptions as MacOsOptions;
+    expect(options.usesDataProtectionKeychain, isFalse);
   });
 
   test('a locked keychain after a key was stored is an error, not a reset',

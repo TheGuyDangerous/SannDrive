@@ -3,6 +3,7 @@ name: build
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -11,13 +12,17 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded PR runs are cancelled; runs on main and tags queue instead, so
+  # a release that is being published is never cut off halfway.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Keep in sync with the Flutter version used locally (`flutter --version`).
   FLUTTER_VERSION: 3.44.8
-  TDLIB_WINDOWS_URL: https://github.com/ForNeVeR/tdlib.native/releases/download/v1.8.64.1/tdlib.native.windows.x86-64.zip
-  TDLIB_ANDROID_URL: https://github.com/up9cloud/android-libtdjson/releases/download/v1.8.65/jniLibs.tar.gz
+  # Telegram API credentials are compiled in when the secrets exist; without
+  # them the app asks for an api_id/api_hash on first start.
+  TG_API_ID: ${{ secrets.TG_API_ID }}
+  TG_API_HASH: ${{ secrets.TG_API_HASH }}
 
 jobs:
   actionlint:
@@ -53,8 +58,30 @@ jobs:
       - run: flutter pub get
       - run: flutter test
 
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      number: ${{ steps.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        name: Work out the build name and number
+        run: |
+          # Tags (v1.2.3) name the build; otherwise the pubspec version does.
+          # The run number only grows, so Android/iOS/macOS builds always
+          # upgrade over the previous one.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            name="${GITHUB_REF_NAME#v}"
+          else
+            name="$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' pubspec.yaml)"
+          fi
+          echo "name=$name" >>"$GITHUB_OUTPUT"
+          echo "number=$GITHUB_RUN_NUMBER" >>"$GITHUB_OUTPUT"
+          echo "Building $name ($GITHUB_RUN_NUMBER)"
+
   android:
-    needs: analyze
+    needs: [analyze, version]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -68,29 +95,60 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - run: flutter pub get
-      - name: Fetch TDLib for Android
+      - uses: actions/cache@v6
+        with:
+          path: .tdlib-cache
+          key: tdlib-android-${{ hashFiles('tool/tdlib/versions.env') }}
+      - run: bash tool/tdlib/fetch.sh android
+      - name: Configure release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          set -euo pipefail
-          if [ -f android/app/src/main/jniLibs/arm64-v8a/libtdjson.so ]; then
-            echo "libtdjson.so already in the tree, skipping download"
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set: the APKs are signed with this runner's throwaway debug key, so they cannot update an install from another build."
             exit 0
           fi
-          curl -fSL "$TDLIB_ANDROID_URL" -o /tmp/jniLibs.tar.gz
-          tar -xzf /tmp/jniLibs.tar.gz -C /tmp
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/release.jks"
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "keyPassword=${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          } >android/key.properties
+      - name: Build release APKs
+        env:
+          BUILD_NAME: ${{ needs.version.outputs.name }}
+          BUILD_NUMBER: ${{ needs.version.outputs.number }}
+        run: |
+          defines=()
+          [ -n "$TG_API_ID" ] && defines+=("--dart-define=TG_API_ID=$TG_API_ID")
+          [ -n "$TG_API_HASH" ] && defines+=("--dart-define=TG_API_HASH=$TG_API_HASH")
+          flutter build apk --release --split-per-abi \
+            --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" "${defines[@]}"
+      - name: Collect APKs
+        run: |
+          set -euo pipefail
+          mkdir -p dist
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            mkdir -p "android/app/src/main/jniLibs/$abi"
-            cp "/tmp/jniLibs/$abi/libtdjson.so" "android/app/src/main/jniLibs/$abi/"
+            apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
+            # Capture first: grep -q would close the pipe early and, with
+            # pipefail, fail the check.
+            listing="$(unzip -l "$apk")"
+            grep -q "lib/$abi/libtdjson.so" <<<"$listing" || { echo "libtdjson.so missing from $apk"; exit 1; }
+            cp "$apk" "dist/SannDrive-android-$abi.apk"
           done
-      - run: flutter build apk --debug --split-per-abi
+          rm -f android/key.properties
       - uses: actions/upload-artifact@v7
         with:
           name: android
-          path: build/app/outputs/flutter-apk/app-*-debug.apk
+          path: dist/*.apk
           if-no-files-found: error
 
   windows:
-    needs: analyze
+    needs: [analyze, version]
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v7
@@ -99,30 +157,35 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - run: flutter pub get
-      - name: Fetch TDLib for Windows
+      - uses: actions/cache@v6
+        with:
+          path: .tdlib-cache
+          key: tdlib-windows-${{ hashFiles('tool/tdlib/versions.env') }}
+      - run: bash tool/tdlib/fetch.sh windows
+        shell: bash
+      - name: Build Windows release
+        env:
+          BUILD_NAME: ${{ needs.version.outputs.name }}
+          BUILD_NUMBER: ${{ needs.version.outputs.number }}
         run: |
-          if (Test-Path windows/tdlib/tdjson.dll) {
-            Write-Host "tdjson.dll already in the tree, skipping download"
-            exit 0
-          }
-          Invoke-WebRequest -Uri $env:TDLIB_WINDOWS_URL -OutFile tdlib-win.zip
-          Expand-Archive tdlib-win.zip -DestinationPath tdlib-win
-          New-Item -ItemType Directory -Force windows/tdlib | Out-Null
-          Copy-Item tdlib-win/*.dll windows/tdlib/
-          if (-not (Test-Path windows/tdlib/tdjson.dll)) {
-            throw "tdjson.dll missing after download"
-          }
-      - run: flutter build windows --release
-      - name: Package Windows build
+          $defines = @()
+          if ($env:TG_API_ID) { $defines += "--dart-define=TG_API_ID=$env:TG_API_ID" }
+          if ($env:TG_API_HASH) { $defines += "--dart-define=TG_API_HASH=$env:TG_API_HASH" }
+          flutter build windows --release "--build-name=$env:BUILD_NAME" "--build-number=$env:BUILD_NUMBER" @defines
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path build/windows/x64/runner/Release/tdjson.dll)) { throw "tdjson.dll was not bundled" }
+      - name: Package portable zip
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath SannDrive-windows-x64.zip
-      - name: Build Windows installer
-        continue-on-error: true
+      - name: Build installer
+        env:
+          BUILD_NAME: ${{ needs.version.outputs.name }}
         run: |
-          choco install innosetup -y --no-progress
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { $iscc = "iscc" }
-          & $iscc windows\installer\sanndrive.iss
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & $iscc "/DMyAppVersion=$env:BUILD_NAME" windows\installer\sanndrive.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item dist\windows\SannDrive-Setup.exe SannDrive-Setup.exe
       - uses: actions/upload-artifact@v7
@@ -133,9 +196,46 @@ jobs:
             SannDrive-Setup.exe
           if-no-files-found: error
 
+  apple:
+    # macOS and iOS share one runner: hosted macOS capacity is scarce and a
+    # second queued job is a second chance of "not acquired by a runner".
+    name: macos + ios
+    needs: [analyze, version]
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/apple-build
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          build-name: ${{ needs.version.outputs.name }}
+          build-number: ${{ needs.version.outputs.number }}
+
+  apple-intel:
+    # When no arm64 runner can be had (the job then ends up cancelled with
+    # "not acquired by Runner of type hosted"), build on an Intel runner.
+    # always(): with !cancelled() GitHub skipped this job after exactly that.
+    name: macos + ios (intel fallback)
+    needs: [analyze, version, apple]
+    if: >-
+      ${{ always() && needs.analyze.result == 'success' && needs.version.result == 'success'
+      && (needs.apple.result == 'cancelled' || needs.apple.result == 'failure') }}
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/apple-build
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          build-name: ${{ needs.version.outputs.name }}
+          build-number: ${{ needs.version.outputs.number }}
+
   release:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [actionlint, test, android, windows]
+    if: >-
+      ${{ always() && github.event_name != 'pull_request'
+      && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+      && needs.actionlint.result == 'success' && needs.test.result == 'success'
+      && needs.android.result == 'success' && needs.windows.result == 'success'
+      && (needs.apple.result == 'success' || needs.apple-intel.result == 'success') }}
+    needs: [actionlint, test, version, android, windows, apple, apple-intel]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -144,16 +244,38 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: dist
-      - name: Publish rolling build
+          merge-multiple: true
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_NAME: ${{ needs.version.outputs.name }}
+          BUILD_NUMBER: ${{ needs.version.outputs.number }}
         run: |
-          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          assets=(dist/android/*.apk dist/windows/*.zip)
-          if [ -f dist/windows/SannDrive-Setup.exe ]; then
-            assets+=(dist/windows/SannDrive-Setup.exe)
+          set -euo pipefail
+          ls -l dist
+          assets=(
+            dist/SannDrive-android-arm64-v8a.apk
+            dist/SannDrive-android-armeabi-v7a.apk
+            dist/SannDrive-android-x86_64.apk
+            dist/SannDrive-Setup.exe
+            dist/SannDrive-windows-x64.zip
+            dist/SannDrive-macos.dmg
+            "dist/SannDrive-v$BUILD_NAME-ios-unsigned.ipa"
+          )
+          cat >"$RUNNER_TEMP/notes.md" <<EOF
+          SannDrive $BUILD_NAME (build $BUILD_NUMBER) from ${GITHUB_SHA}.
+
+          - **Android**: \`SannDrive-android-arm64-v8a.apk\` for almost every phone (\`armeabi-v7a\` for old 32-bit phones, \`x86_64\` for emulators).
+          - **Windows**: \`SannDrive-Setup.exe\` (installer) or \`SannDrive-windows-x64.zip\` (portable).
+          - **macOS** 14+: \`SannDrive-macos.dmg\`, ad-hoc signed and not notarized. After dragging it to Applications, right-click it and choose Open (or allow it under System Settings > Privacy & Security).
+          - **iOS** 15+: \`SannDrive-v$BUILD_NAME-ios-unsigned.ipa\` is **unsigned** and must be re-signed when you install it: use Sideloadly or AltStore, which sign it with your own Apple ID.
+          EOF
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+              --verify-tag --title "SannDrive $BUILD_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+            gh release create latest "${assets[@]}" \
+              --prerelease --target "$GITHUB_SHA" \
+              --title "Latest build ($BUILD_NAME+$BUILD_NUMBER)" --notes-file "$RUNNER_TEMP/notes.md"
           fi
-          gh release create latest "${assets[@]}" \
-            --prerelease --target "${GITHUB_SHA}" \
-            --title "Latest build" \
-            --notes "Automatic build from ${GITHUB_SHA} on ${GITHUB_REF_NAME}. Android debug APKs (per ABI), a portable Windows x64 zip and a Windows installer (SannDrive-Setup.exe) when available."

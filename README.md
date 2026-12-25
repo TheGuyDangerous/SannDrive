@@ -8,10 +8,12 @@ A personal cloud drive **powered by the Telegram API** — store your files in y
 
 ## Download
 
-Every push to `main` publishes a rolling **[`latest`](https://github.com/TheGuyDangerous/SannDrive/releases/tag/latest)** prerelease with fresh binaries:
+Every push to `main` publishes a rolling **[`latest`](https://github.com/TheGuyDangerous/SannDrive/releases/tag/latest)** prerelease with fresh binaries; pushing a `v*` tag publishes a versioned release with the same files:
 
 - **Windows** — `SannDrive-Setup.exe` (installer) or `SannDrive-windows-x64.zip` (portable)
-- **Android** — per-ABI debug APKs (`app-arm64-v8a-debug.apk` for most phones)
+- **Android** — per-ABI release APKs: `SannDrive-android-arm64-v8a.apk` for almost every phone (`armeabi-v7a` for old 32-bit phones, `x86_64` for emulators). Until a release keystore is set up, each build is signed with a throwaway CI key, so uninstall the previous build before installing a new one.
+- **macOS** 14 (Sonoma) or later, Apple silicon and Intel — `SannDrive-macos.dmg`. The app is ad-hoc signed but not notarized, so Gatekeeper blocks the first launch: drag it to Applications, then right-click it → **Open**, or allow it under **System Settings → Privacy & Security → Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/SannDrive.app`). SannDrive keeps its database key in your login keychain. The key is tied to the exact ad-hoc signed build, so after an update macOS may ask for your login password before the new version can read it: choose **Always Allow**.
+- **iOS / iPadOS** 15 or later — `SannDrive-v<version>-ios-unsigned.ipa`. It is **unsigned** and has to be re-signed when you install it: sideload it with [Sideloadly](https://sideloadly.io) or [AltStore](https://altstore.io), which sign it with your own Apple ID (apps signed with a free Apple ID expire after 7 days and need a refresh).
 
 ## What works today
 
@@ -75,14 +77,31 @@ lib/
 
 ## Build
 
+Use Flutter **3.44.8** (the version CI pins).
+
 ```bash
 flutter pub get
+tool/tdlib/fetch.sh android windows macos ios   # pinned TDLib builds (pick the platforms you need)
 flutter run --dart-define=TG_API_ID=<id> --dart-define=TG_API_HASH=<hash>
-flutter build windows --release     # desktop (bundles the TDLib DLLs next to the exe)
-flutter build apk --split-per-abi   # Android (packages libtdjson.so per ABI)
+flutter build windows --release                 # Windows (bundles the TDLib DLLs next to the exe)
+flutter build apk --release --split-per-abi     # Android (packages libtdjson.so per ABI)
+flutter build macos --release                   # macOS (links TDLib into the app), needs Xcode
+flutter build ios --release --no-codesign       # iOS device build, needs Xcode; sign it in Xcode or a sideloading tool
 ```
 
-The prebuilt TDLib native libraries are committed under `windows/tdlib/` and `android/app/src/main/jniLibs/`; CI can also fetch them on demand. Pass the same two `--dart-define`s to `flutter build`; without them the build runs but can't sign in.
+TDLib is not committed. `tool/tdlib/fetch.sh` downloads the builds pinned in `tool/tdlib/versions.env`, checks their SHA-256 and unpacks them where each platform build picks them up. Without them the app still builds, but it cannot talk to Telegram.
+
+| Platform | TDLib build | Where it goes |
+|---|---|---|
+| Android | 1.8.65 `libtdjson.so` per ABI from [up9cloud/android-libtdjson](https://github.com/up9cloud/android-libtdjson) | `android/app/src/main/jniLibs/` |
+| Windows x64 | 1.8.71 `tdjson.dll` + OpenSSL/zlib DLLs from [ForNeVeR/tdlib.native](https://github.com/ForNeVeR/tdlib.native) | `windows/tdlib/`, installed next to the exe |
+| macOS, iOS | 1.8.71 `TDLibFramework.xcframework` (static, OpenSSL included) from [Swiftgram/TDLibFramework](https://github.com/Swiftgram/TDLibFramework) | `macos/tdlib/`, `ios/tdlib/`, linked into the app executable |
+
+Pass the same two `--dart-define`s to `flutter build`; without them the build runs but can't sign in. CI passes the `TG_API_ID`/`TG_API_HASH` repository secrets when they exist.
+
+Linux builds also need `libsecret-1-dev` (for the keychain the TDLib database key lives in), on top of Flutter's usual Linux packages.
+
+**Signing.** Android release builds use `android/key.properties` when it exists (CI writes it from the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets) and the debug key otherwise. The macOS app is ad-hoc signed and the iOS app is unsigned; notarized and App Store builds need an Apple Developer certificate.
 
 ## CI
 

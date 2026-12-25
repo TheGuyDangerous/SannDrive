@@ -17,10 +17,11 @@ abstract interface class TdlibEnvironment {
   Future<String> databaseDirectory();
   Future<String> filesDirectory();
 
-  /// The base64 database encryption key; empty means unencrypted.
+  /// The base64 database encryption key.
   ///
   /// Throws [DatabaseKeyUnavailable] when the key exists but the system
-  /// keychain refuses to hand it out right now.
+  /// keychain refuses to hand it out right now, and
+  /// [SecureStorageUnavailable] when no key can be stored at all.
   Future<String> databaseKey();
 
   /// Deletes TDLib's database and files (used when the database can no
@@ -42,6 +43,20 @@ class DatabaseKeyUnavailable implements Exception {
       'Couldn\'t read SannDrive\'s encryption key from the system keychain.';
 }
 
+/// The system keychain can't keep a key at all (none set up, locked, or
+/// refusing this app). SannDrive then says so instead of quietly keeping the
+/// Telegram session in an unencrypted database.
+class SecureStorageUnavailable extends DatabaseKeyUnavailable {
+  const SecureStorageUnavailable(super.cause);
+
+  @override
+  String toString() =>
+      'SannDrive couldn\'t save its encryption key in the system keychain, '
+      'so it won\'t keep your Telegram session on this device unencrypted. '
+      'Unlock or set up the keychain (on Linux, a Secret Service keyring '
+      'such as GNOME Keyring), then try again.';
+}
+
 /// Minimal key-value view of the platform secure storage, so the key logic
 /// can be tested without platform channels.
 abstract interface class SecretStore {
@@ -50,7 +65,14 @@ abstract interface class SecretStore {
 }
 
 class PlatformSecretStore implements SecretStore {
-  const PlatformSecretStore([this._storage = const FlutterSecureStorage()]);
+  const PlatformSecretStore([this._storage = defaultStorage]);
+
+  /// macOS uses the login keychain, not the data protection keychain: the
+  /// latter needs the keychain-access-groups entitlement, which only apps
+  /// signed by a development team may carry, and the DMG is ad-hoc signed.
+  static const defaultStorage = FlutterSecureStorage(
+    mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+  );
 
   final FlutterSecureStorage _storage;
 
@@ -87,9 +109,7 @@ class DatabaseKeyStore {
       existing = await _secrets.read(secretName);
     } catch (e) {
       if (hadKey) throw DatabaseKeyUnavailable(e);
-      // No usable secure storage on this device: TDLib's database stays
-      // unencrypted, as it was before keys existed.
-      return '';
+      throw SecureStorageUnavailable(e);
     }
     if (existing != null && existing.isNotEmpty) {
       if (!hadKey) await prefs.setBool(storedFlag, true);
@@ -98,13 +118,18 @@ class DatabaseKeyStore {
 
     final fresh = base64Encode(
         List<int>.generate(32, (_) => _random.nextInt(256), growable: false));
+    String? stored;
     try {
       await _secrets.write(secretName, fresh);
-      // Some keychains report success without persisting (for example a
-      // macOS build without the keychain entitlement).
-      if (await _secrets.read(secretName) != fresh) return '';
-    } catch (_) {
-      return '';
+      stored = await _secrets.read(secretName);
+    } catch (e) {
+      throw SecureStorageUnavailable(e);
+    }
+    // Some keychains report success without persisting (for example the
+    // macOS data protection keychain without its entitlement).
+    if (stored != fresh) {
+      throw SecureStorageUnavailable(
+          StateError('the keychain did not keep the key'));
     }
     await prefs.setBool(storedFlag, true);
     return fresh;
