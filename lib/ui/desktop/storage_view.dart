@@ -1,33 +1,33 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax/iconsax.dart';
 
-class StorageView extends StatelessWidget {
+import '../../shared/controllers/drive_controller.dart';
+import '../../shared/core/format.dart';
+import '../../shared/models/file_category.dart';
+import '../../shared/services/index/drive_index.dart';
+
+class StorageView extends ConsumerWidget {
   const StorageView({super.key});
 
   static const _cats = [
-    (icon: Iconsax.video, label: 'Video', count: 32, size: '5.1 GB', frac: 0.41),
-    (icon: Iconsax.music, label: 'Audio', count: 87, size: '2.3 GB', frac: 0.19),
-    (icon: Iconsax.gallery, label: 'Image', count: 640, size: '2.9 GB', frac: 0.23),
+    (icon: Iconsax.video, label: 'Video', category: FileCategory.video),
+    (icon: Iconsax.music, label: 'Audio', category: FileCategory.audio),
+    (icon: Iconsax.gallery, label: 'Image', category: FileCategory.image),
     (
       icon: Iconsax.document_text,
       label: 'Document',
-      count: 214,
-      size: '780 MB',
-      frac: 0.06
+      category: FileCategory.document
     ),
-    (
-      icon: Iconsax.archive_1,
-      label: 'Archive',
-      count: 12,
-      size: '1.1 GB',
-      frac: 0.09
-    ),
-    (icon: Iconsax.document, label: 'Other', count: 19, size: '240 MB', frac: 0.02),
+    (icon: Iconsax.archive_1, label: 'Archive', category: FileCategory.archive),
+    (icon: Iconsax.document, label: 'Other', category: FileCategory.other),
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    final stats =
+        ref.watch(storageStatsProvider).valueOrNull ?? const StorageStats();
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 96),
       children: [
@@ -50,9 +50,11 @@ class StorageView extends StatelessWidget {
                     Icon(Iconsax.cloud, size: 30, color: scheme.onPrimaryContainer),
               ),
               const SizedBox(width: 28),
-              const _HeroStat(label: 'Used Space', value: '12.4 GB'),
+              _HeroStat(
+                  label: 'Used Space',
+                  value: stats.bytes > 0 ? formatBytes(stats.bytes) : '0 B'),
               const SizedBox(width: 56),
-              const _HeroStat(label: 'Total Files', value: '1,004'),
+              _HeroStat(label: 'Total Files', value: '${stats.files}'),
             ],
           ),
         ),
@@ -69,6 +71,8 @@ class StorageView extends StatelessWidget {
           itemCount: _cats.length,
           itemBuilder: (context, i) {
             final c = _cats[i];
+            final usage = stats.of(c.category);
+            final frac = stats.bytes > 0 ? usage.bytes / stats.bytes : 0.0;
             return Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -96,7 +100,8 @@ class StorageView extends StatelessWidget {
                           ?.copyWith(fontWeight: FontWeight.w500)),
                   const SizedBox(height: 2),
                   Text(
-                    '${c.count} files · ${c.size}',
+                    '${usage.files} ${usage.files == 1 ? 'file' : 'files'}'
+                    ' · ${usage.bytes > 0 ? formatBytes(usage.bytes) : '0 B'}',
                     style:
                         TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                   ),
@@ -104,9 +109,9 @@ class StorageView extends StatelessWidget {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(1),
                     child: LinearProgressIndicator(
-                      value: c.frac,
+                      value: frac,
                       minHeight: 2,
-                      backgroundColor: scheme.outlineVariant.withOpacity(0.6),
+                      backgroundColor: scheme.outlineVariant.withValues(alpha: 0.6),
                       color: scheme.primary,
                     ),
                   ),

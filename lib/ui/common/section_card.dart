@@ -15,7 +15,7 @@ class IconBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: primary.withOpacity(0.10),
+        color: primary.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Icon(icon, size: size, color: primary),

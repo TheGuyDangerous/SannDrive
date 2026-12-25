@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanndrive/shared/models/upload_item.dart';
-import 'package:sanndrive/shared/services/telegram/auth.dart';
 import 'package:sanndrive/shared/services/telegram/tg_client.dart';
 import 'package:sanndrive/shared/services/upload/upload_queue.dart';
 
-class StubClient implements TgClient {
+import 'support/fake_tg_client.dart';
+import 'support/wait.dart';
+
+class StubClient extends FakeTgClient {
   StubClient({this.floodOnce = false, this.failOncePaths = const {}});
 
   final bool floodOnce;
@@ -19,13 +21,17 @@ class StubClient implements TgClient {
   int maxConcurrent = 0;
   bool _flooded = false;
   final _failed = <String>{};
+  final captions = <String>[];
+  int _ids = 100;
 
   @override
-  Stream<double> upload(String path, {String? caption}) async* {
+  Stream<UploadEvent> uploadFile(String path,
+      {required String caption}) async* {
     concurrent++;
     if (concurrent > maxConcurrent) maxConcurrent = concurrent;
     startsMs.add(_watch.elapsedMilliseconds);
     startPaths.add(path);
+    captions.add(caption);
     try {
       for (var i = 1; i <= 4; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -36,47 +42,19 @@ class StubClient implements TgClient {
         if (i == 2 && failOncePaths.contains(path) && _failed.add(path)) {
           throw StateError('boom');
         }
-        yield i / 4;
+        yield UploadProgress(i * 250, 1000);
       }
+      yield UploadDone(SavedFile(
+        messageId: _ids++,
+        fileId: 1,
+        fileName: path,
+        size: 1000,
+        date: DateTime(2027),
+        caption: caption,
+      ));
     } finally {
       concurrent--;
     }
-  }
-
-  @override
-  Stream<AuthStep> get authSteps => const Stream.empty();
-
-  @override
-  Future<void> initialize() async {}
-
-  @override
-  Future<void> setPhone(String phone) async {}
-
-  @override
-  Future<void> checkCode(String code) async {}
-
-  @override
-  Future<void> checkPassword(String password) async {}
-
-  @override
-  Future<void> logOut() async {}
-
-  @override
-  void dispose() {}
-}
-
-Future<void> waitUntil(
-  bool Function() condition, {
-  Duration timeout = const Duration(seconds: 5),
-}) async {
-  var waited = Duration.zero;
-  const step = Duration(milliseconds: 10);
-  while (!condition()) {
-    if (waited >= timeout) {
-      fail('condition not met within $timeout');
-    }
-    await Future<void>.delayed(step);
-    waited += step;
   }
 }
 
@@ -128,8 +106,7 @@ void main() {
     );
     queue.addFiles(['a.bin']);
 
-    await waitUntil(
-        () => queue.tasks.single.status == UploadStatus.paused);
+    await waitUntil(() => queue.tasks.single.status == UploadStatus.paused);
     expect(queue.tasks.single.floodWaitUntilEpochMs, isNotNull);
     expect(queue.isCoolingDown, isTrue);
     expect(queue.cooldownRemaining, greaterThan(Duration.zero));
@@ -150,8 +127,7 @@ void main() {
     );
     queue.addFiles(['bad.bin']);
 
-    await waitUntil(
-        () => queue.tasks.single.status == UploadStatus.failed);
+    await waitUntil(() => queue.tasks.single.status == UploadStatus.failed);
     expect(queue.tasks.single.error, isNotNull);
     expect(queue.tasks.single.error, isNot(contains('boom')));
 
@@ -173,13 +149,54 @@ void main() {
     final second = queue.tasks[1].id;
     queue.cancel(second);
 
-    await waitUntil(
-        () => queue.tasks.first.status == UploadStatus.done);
+    await waitUntil(() => queue.tasks.first.status == UploadStatus.done);
     expect(queue.tasks[1].status, UploadStatus.canceled);
     expect(client.startPaths, ['a.bin']);
 
     queue.clearCompleted();
     expect(queue.tasks, isEmpty);
+    queue.dispose();
+  });
+
+  test('uploads carry their folder in the caption and report the file',
+      () async {
+    final client = StubClient();
+    final done = <SavedFile>[];
+    final queue = UploadQueue(
+      client,
+      minStartGap: const Duration(milliseconds: 10),
+      sizeOf: (_) => 1000,
+      onCompleted: (_, file) => done.add(file),
+    );
+    queue.add(const [
+      UploadRequest('/home/me/a.pdf', folderId: 'dir:Work/Q1'),
+      UploadRequest('/home/me/b.txt'),
+    ]);
+    await waitUntil(() => done.length == 2);
+    expect(client.captions, [
+      '#sanndrive a.pdf\n📁 Work/Q1',
+      '#sanndrive b.txt',
+    ]);
+    expect(done.map((f) => f.messageId), [100, 101]);
+    queue.dispose();
+  });
+
+  test('empty and oversized files fail up front with a reason', () async {
+    final client = StubClient();
+    final queue = UploadQueue(
+      client,
+      minStartGap: Duration.zero,
+      sizeOf: (path) => path == 'empty.txt' ? 0 : 5 * 1024 * 1024 * 1024,
+    );
+    queue.addFiles(['empty.txt', 'huge.iso']);
+    expect(queue.tasks.map((t) => t.status),
+        [UploadStatus.failed, UploadStatus.failed]);
+    expect(queue.tasks[0].error, contains('empty'));
+    expect(queue.tasks[1].error, contains('2 GB'));
+    queue.retry(queue.tasks[0].id);
+    expect(queue.tasks[0].status, UploadStatus.failed);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(client.startPaths, isEmpty);
     queue.dispose();
   });
 }

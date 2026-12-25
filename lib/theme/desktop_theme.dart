@@ -31,7 +31,7 @@ class DesktopTheme {
         scrolledUnderElevation: 0,
         backgroundColor: scheme.surface,
       ),
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         elevation: 0,
         margin: EdgeInsets.zero,
         color: scheme.surfaceContainerLow,
@@ -67,7 +67,7 @@ class DesktopTheme {
           ),
         ),
       ),
-      dialogTheme: DialogTheme(
+      dialogTheme: DialogThemeData(
         elevation: 0,
         backgroundColor: scheme.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
@@ -92,7 +92,7 @@ class DesktopTheme {
           borderSide: BorderSide.none,
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        hintStyle: TextStyle(color: scheme.onSurfaceVariant.withOpacity(0.75)),
+        hintStyle: TextStyle(color: scheme.onSurfaceVariant.withValues(alpha: 0.75)),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -133,7 +133,7 @@ class DesktopTheme {
       scrollbarTheme: ScrollbarThemeData(
         thickness: const WidgetStatePropertyAll(6),
         radius: const Radius.circular(3),
-        thumbColor: WidgetStatePropertyAll(scheme.onSurface.withOpacity(0.2)),
+        thumbColor: WidgetStatePropertyAll(scheme.onSurface.withValues(alpha: 0.2)),
       ),
     );
   }

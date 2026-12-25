@@ -1,0 +1,10 @@
+# Pinned sources for the web build of TDLib (tdweb).
+# tool/tdweb/build.sh reads this file; bump all values together.
+TDLIB_VERSION=1.8.73
+TDLIB_COMMIT=61f2c63ee8aa0020f00d1d937b3eefb47a466767
+TDLIB_SHA256=fcd5f5b6662615df385de420097a368845db6fbd50665c18061756dbf948bee1
+# Emscripten version required by example/web/build-tdlib.sh at that commit.
+EMSDK_VERSION=6.0.13
+# OpenSSL tag used by example/web/build-openssl.sh at that commit.
+OPENSSL_TAG=OpenSSL_1_1_0l
+OPENSSL_SHA256=e2acf0cf58d9bff2b42f2dc0aee79340c8ffe2c5e45d3ca4533dd5d4f5775b1d

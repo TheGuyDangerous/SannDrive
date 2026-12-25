@@ -1,0 +1,13 @@
+tdweb built from official TDLib sources by tool/tdweb/build.sh.
+
+TDLib     1.8.73 (tdlib/td@61f2c63ee8aa0020f00d1d937b3eefb47a466767)
+emsdk     6.0.13
+OpenSSL   OpenSSL_1_1_0l
+node      v22.24.0
+CI run    https://github.com/TheGuyDangerous/SannDrive/actions/runs/51811091292
+
+SHA-256:
+b875d1f3ef777e60ad64997e774e5aed9aaaa8fe34d15b1e1376a4c7d816e8a8  717.279dbad0150a9129a180.worker.js
+9721635d508aafa12cdaa83de26ba7b40d42d9921907fc724210dd19b69932c0  8e24563c5c0795611624.wasm
+48984b9aede8fa6381288ad5fa1f12de5b6d0dce64ae75d813ff3b583226771f  9ef491ffda47aa7dd82c.worker.js
+17cd7853d705dc680f186c93dc81066fbbf6b97cbe103aa7ff810c96d32699c0  tdweb.js
