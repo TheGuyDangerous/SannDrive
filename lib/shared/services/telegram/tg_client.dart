@@ -1,5 +1,3 @@
-import '../../models/drive_item.dart';
-
 /// An error returned by TDLib (`{"@type": "error", "code": ..., "message": ...}`).
 class TgError implements Exception {
   final int code;
@@ -180,6 +178,104 @@ class TgUser {
   }
 }
 
+/// What kind of Telegram message a [SavedFile] came from.
+enum SavedFileKind {
+  document,
+  photo,
+  video,
+  audio,
+  voiceNote,
+  videoNote,
+  animation,
+}
+
+/// A file kept in the account's Saved Messages.
+class SavedFile {
+  final int messageId;
+
+  /// TDLib's file id (valid for the current TDLib database).
+  final int fileId;
+
+  /// The name the file was uploaded with (may be empty for photos).
+  final String fileName;
+  final String mimeType;
+  final int size;
+  final DateTime date;
+
+  /// The raw caption text.
+  final String caption;
+  final SavedFileKind kind;
+
+  /// Where TDLib already has the whole file locally, if it does.
+  final String? localPath;
+
+  const SavedFile({
+    required this.messageId,
+    required this.fileId,
+    required this.fileName,
+    required this.size,
+    required this.date,
+    this.mimeType = '',
+    this.caption = '',
+    this.kind = SavedFileKind.document,
+    this.localPath,
+  });
+}
+
+/// A change to Saved Messages made elsewhere (another device or Telegram
+/// app), delivered live while signed in.
+sealed class SavedMessagesChange {
+  const SavedMessagesChange();
+}
+
+/// A file message appeared or its caption changed.
+final class SavedFileChanged extends SavedMessagesChange {
+  final SavedFile file;
+  const SavedFileChanged(this.file);
+}
+
+/// Messages were deleted for good.
+final class SavedMessagesDeleted extends SavedMessagesChange {
+  final List<int> messageIds;
+  const SavedMessagesDeleted(this.messageIds);
+}
+
+sealed class UploadEvent {
+  const UploadEvent();
+}
+
+final class UploadProgress extends UploadEvent {
+  final int sent;
+  final int total;
+  const UploadProgress(this.sent, this.total);
+
+  double get fraction => total <= 0 ? 0 : (sent / total).clamp(0.0, 1.0);
+}
+
+/// The file is in Saved Messages as [file].
+final class UploadDone extends UploadEvent {
+  final SavedFile file;
+  const UploadDone(this.file);
+}
+
+sealed class DownloadEvent {
+  const DownloadEvent();
+}
+
+final class DownloadProgress extends DownloadEvent {
+  final int received;
+  final int total;
+  const DownloadProgress(this.received, this.total);
+
+  double get fraction => total <= 0 ? 0 : (received / total).clamp(0.0, 1.0);
+}
+
+/// The whole file is on disk at [path] (inside TDLib's files directory).
+final class DownloadDone extends DownloadEvent {
+  final String path;
+  const DownloadDone(this.path);
+}
+
 /// Everything SannDrive needs from a Telegram account.
 abstract interface class TgClient {
   TgAuthState get authState;
@@ -203,9 +299,26 @@ abstract interface class TgClient {
 
   Future<TgUser> getMe();
 
-  Stream<double> upload(String path, {String? caption});
+  /// Every file-like message in Saved Messages (documents, photos, videos,
+  /// audio, voice and video notes, animations). Other chats are never read.
+  Future<List<SavedFile>> listSavedFiles();
 
-  Future<List<DriveItem>> fetchDriveItems();
+  /// Live changes to Saved Messages while signed in.
+  Stream<SavedMessagesChange> get savedMessagesChanges;
+
+  /// Sends [path] to Saved Messages as a document with [caption]. Cancelling
+  /// the subscription cancels the upload.
+  Stream<UploadEvent> uploadFile(String path, {required String caption});
+
+  /// Downloads the file of [messageId]. Cancelling the subscription cancels
+  /// the download.
+  Stream<DownloadEvent> downloadFile(int messageId);
+
+  /// Replaces the caption of a Saved Messages file and returns it updated.
+  Future<SavedFile> editCaption(int messageId, String caption);
+
+  /// Deletes messages from Saved Messages (on every device).
+  Future<void> deleteMessages(List<int> messageIds);
 
   void dispose();
 }

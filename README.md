@@ -15,21 +15,28 @@ Every push to `main` publishes a rolling **[`latest`](https://github.com/TheGuyD
 
 ## What works today
 
-You can run and explore the whole app right now — with or without a Telegram account:
-
-- **Full drive UI**, two designs from one codebase: a phone layout and a desktop file-manager layout.
-- **Upload queue** with real progress, **ban-safety throttling**, and automatic `FLOOD_WAIT` back-off with proper error/retry components.
-- **Persistent drive index** (SQLite) — folders, search, sort, rename, delete, breadcrumb navigation; uploads appear and survive a restart.
-- **`api_id` onboarding** — paste your own Telegram API credentials, or tap **"Try the demo"** to explore with sample data.
+- **Sign in with your Telegram account inside the app** — phone number, the login code Telegram sends (in Telegram, by SMS or by call), your two-step password if you have one, and a login email when Telegram asks for it. Like any third-party Telegram app built on TDLib; nothing to register yourself. The session stays signed in across restarts, and the TDLib database is encrypted with a key kept in the system keychain.
+- **A drive on your Saved Messages** — only Saved Messages are read, never your other chats. Folders, tags, rename, move, delete, search (names, tags, notes; `#tag` for one tag), upload (files or whole folders) and download with progress; changes made from another device show up live.
+- **Two designs from one codebase**: a phone layout and a desktop file-manager layout.
+- **Upload queue** with real progress, **ban-safety throttling**, and automatic `FLOOD_WAIT` back-off.
 - **TDLib is bundled and loads natively** (Windows DLLs ship next to the exe; Android `.so` per ABI).
 
-### What needs *your own* credentials
+### Telegram app credentials
 
-Real Telegram login, upload, and Saved-Messages sync are wired end-to-end but can only run with **your own `api_id`/`api_hash` + phone number** — so they aren't exercised in CI. Get free credentials at **[my.telegram.org](https://my.telegram.org) → API development tools**, enter them on the onboarding screen, and sign in with your phone (login code → optional 2-step password). Without credentials the app runs in **demo mode** on sample data.
+Every Telegram app identifies itself with an `api_id`/`api_hash` registered once by its developer. SannDrive's builds get them at build time from the `TG_API_ID`/`TG_API_HASH` repository secrets (`--dart-define`), so users never need their own. A build compiled without them says so on launch. Developers can still use their own pair under **Settings → Advanced → App credentials**.
 
 ## How it works
 
-Files are sent to your **Saved Messages** as documents, tagged in the caption so SannDrive can parse them back into a proper file tree. Telegram gives every account free cloud storage with **2 GB/file** (4 GB with Premium) and no total cap; captions are searchable, so the drive index stays in sync with what's actually stored.
+Files are sent to your **Saved Messages** as documents. Their caption describes them, so any device can rebuild the drive from Telegram alone:
+
+```text
+Anything you wrote yourself stays on top.
+#sanndrive Tax statement 2026.pdf
+📁 Documents/Taxes
+#tax #y2026
+```
+
+`#sanndrive <name>` is the display name (renaming edits it), `📁 <path>` the folder and the hashtags the tags — still searchable and tappable in Telegram. Photos, videos and other files you save to Saved Messages from Telegram itself appear too, in the root. Telegram gives every account free cloud storage with **2 GB/file** (4 GB with Premium) and no total cap. A local SQLite index mirrors it for fast browsing and is resynced on sign-in. Deleting a file deletes its message from Saved Messages on every device.
 
 ## Ban-safety
 
@@ -51,8 +58,10 @@ lib/
   shared/                # no UI — used by both form factors
     core/                # env, form-factor, formatting
     models/              # DriveItem, UploadTask
-    services/telegram/   # tdjson dart:ffi bindings, RealTgClient + FakeTgClient, credentials
+    services/telegram/   # TdTransport (tdjson via dart:ffi), TdlibClient, credentials, keys
+    services/drive/      # the caption format (name, folder, tags)
     services/upload/     # serial, throttled, FLOOD_WAIT-aware upload queue
+    services/download/   # downloads with progress
     services/index/      # SQLite drive index
     controllers/         # Riverpod state (auth, setup, drive)
   ui/mobile/             # Freelexity-styled phone screens
@@ -61,19 +70,19 @@ lib/
 ```
 
 - **State:** Riverpod · **Index:** SQLite · **Telegram:** TDLib (`tdjson`) via `dart:ffi` in a background isolate.
-- The Telegram client is chosen at runtime: `RealTgClient` when credentials exist **and** the native library loads, otherwise a `FakeTgClient` demo — so the app runs everywhere and CI stays green.
+- `TdlibClient` talks to TDLib through `TdTransport`; tests run it over a scripted fake TDLib (`test/support/fake_tdlib.dart`), so CI needs neither the network nor the native library.
 - **Mobile** follows the [Freelexity](https://github.com/TheGuyDangerous/Freelexity) look; **desktop** follows [TelDrive](https://github.com/tgdrive/teldrive-ui)'s Material 3 file manager.
 
 ## Build
 
 ```bash
 flutter pub get
-flutter run                         # runs on the current desktop / a connected device
+flutter run --dart-define=TG_API_ID=<id> --dart-define=TG_API_HASH=<hash>
 flutter build windows --release     # desktop (bundles the TDLib DLLs next to the exe)
 flutter build apk --split-per-abi   # Android (packages libtdjson.so per ABI)
 ```
 
-The prebuilt TDLib native libraries are committed under `windows/tdlib/` and `android/app/src/main/jniLibs/`; CI can also fetch them on demand. To log in, supply your own `api_id`/`api_hash` from [my.telegram.org](https://my.telegram.org).
+The prebuilt TDLib native libraries are committed under `windows/tdlib/` and `android/app/src/main/jniLibs/`; CI can also fetch them on demand. Pass the same two `--dart-define`s to `flutter build`; without them the build runs but can't sign in.
 
 ## CI
 

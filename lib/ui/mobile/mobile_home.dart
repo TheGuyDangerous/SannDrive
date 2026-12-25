@@ -7,15 +7,16 @@ import '../../shared/controllers/auth_controller.dart';
 import '../../shared/controllers/drive_controller.dart';
 import '../../shared/controllers/setup_controller.dart';
 import '../../shared/core/env.dart';
-import '../../shared/core/format.dart';
 import '../../shared/models/drive_item.dart';
 import '../../shared/services/upload/upload_queue.dart';
 import '../../theme/app_theme.dart';
 import '../common/app_credentials_dialog.dart';
 import '../common/brand_mark.dart';
+import '../common/drive_actions.dart';
 import '../common/empty_state.dart';
 import '../common/section_card.dart';
 import '../common/upload_feedback.dart';
+import 'drive_item_row.dart';
 import 'storage_page.dart';
 import 'upload_section.dart';
 
@@ -125,16 +126,11 @@ class _DriveTabState extends ConsumerState<_DriveTab> {
     }
   }
 
-  Future<void> _download(DriveItem item) async {
-    final dir = await FilePicker.platform
-        .getDirectoryPath(dialogTitle: 'Choose where to save');
-    if (dir == null || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-            'Downloads arrive once you\'re connected to Telegram — nothing was saved yet.'),
-      ),
-    );
+  Future<void> _createFolder() async {
+    final name = await promptText(context,
+        title: 'New folder', confirm: 'Create', validate: validateFolderName);
+    if (name == null || !mounted) return;
+    await runDriveAction(context, () => _drive.createFolder(name));
   }
 
   void _navigateTo(int index) {
@@ -237,31 +233,13 @@ class _DriveTabState extends ConsumerState<_DriveTab> {
     );
   }
 
-  Widget _itemRow(BuildContext context, DriveItem item) {
-    final scheme = Theme.of(context).colorScheme;
-    return IconBadgeRow(
-      icon: item.isFolder ? Iconsax.folder_2 : uploadFileIcon(item.name),
-      title: item.name,
-      subtitle: item.isFolder
-          ? 'Folder'
-          : '${formatBytes(item.size)} · ${formatDate(item.modified)}',
-      trailing: item.isFolder
-          ? Icon(Icons.chevron_right, size: 20, color: scheme.onSurfaceVariant)
-          : IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: 'Download',
-              onPressed: () => _download(item),
-              icon: Icon(Iconsax.document_download,
-                  size: 18, color: scheme.onSurfaceVariant),
-            ),
-      onTap: item.isFolder
-          ? () {
-              _drive.open(item.id);
-              _searchCtrl.clear();
-            }
-          : null,
-    );
-  }
+  Widget _itemRow(BuildContext context, DriveItem item) => MobileDriveRow(
+        item: item,
+        onOpenFolder: () {
+          _drive.open(item.id);
+          _searchCtrl.clear();
+        },
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -288,6 +266,11 @@ class _DriveTabState extends ConsumerState<_DriveTab> {
                 ),
               ),
               const SizedBox(width: AppSpace.half),
+              IconButton(
+                tooltip: 'New folder',
+                onPressed: _createFolder,
+                icon: const Icon(Iconsax.folder_add, size: 18),
+              ),
               IconButton.filledTonal(
                 tooltip: 'Upload files',
                 onPressed: _pickAndUpload,
@@ -311,9 +294,27 @@ class _DriveTabState extends ConsumerState<_DriveTab> {
             child: drive.loading
                 ? const Align(
                     alignment: Alignment.topCenter, child: ShimmerTiles())
-                : ListView(
+                : RefreshIndicator(
+                    onRefresh: _drive.sync,
+                    child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.only(bottom: AppSpace.section),
                     children: [
+                      if (drive.activity != null || drive.syncError != null)
+                        Padding(
+                          padding:
+                              const EdgeInsets.only(bottom: AppSpace.half),
+                          child: Text(
+                            drive.activity ?? drive.syncError!,
+                            style: TextStyle(
+                                fontSize: 12.5,
+                                color: drive.activity != null
+                                    ? Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant
+                                    : Theme.of(context).colorScheme.error),
+                          ),
+                        ),
                       if (_pickError != null) ...[
                         InlineError(
                             message: _pickError!, onRetry: _pickAndUpload),
@@ -358,9 +359,51 @@ class _DriveTabState extends ConsumerState<_DriveTab> {
                         ),
                     ],
                   ),
+                  ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _FileListTab extends ConsumerWidget {
+  const _FileListTab({
+    required this.title,
+    required this.select,
+    required this.emptyTitle,
+    required this.emptySubtitle,
+  });
+
+  final String title;
+  final List<DriveItem> Function(DriveState) select;
+  final String emptyTitle;
+  final String emptySubtitle;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final drive = ref.watch(driveControllerProvider);
+    final items = select(drive);
+    return _TabScaffold(
+      title: title,
+      child: items.isEmpty
+          ? EmptyState(title: emptyTitle, subtitle: emptySubtitle)
+          : RefreshIndicator(
+              onRefresh: ref.read(driveControllerProvider.notifier).sync,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.only(bottom: AppSpace.section),
+                children: [
+                  SectionCard(
+                    padding:
+                        const EdgeInsets.symmetric(vertical: AppSpace.half),
+                    child: Column(children: [
+                      for (final item in items) MobileDriveRow(item: item)
+                    ]),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 }
@@ -370,12 +413,11 @@ class _PhotosTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const _TabScaffold(
+    return _FileListTab(
       title: 'Photos',
-      child: EmptyState(
-        title: 'No photos yet',
-        subtitle: 'Photos and videos you upload will show up here.',
-      ),
+      select: (d) => d.media,
+      emptyTitle: 'No photos yet',
+      emptySubtitle: 'Photos and videos you upload will show up here.',
     );
   }
 }
@@ -385,12 +427,11 @@ class _RecentTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const _TabScaffold(
+    return _FileListTab(
       title: 'Recent',
-      child: EmptyState(
-        title: 'No recent activity',
-        subtitle: 'Files you open or upload will appear here.',
-      ),
+      select: (d) => d.recent,
+      emptyTitle: 'No recent files',
+      emptySubtitle: 'Files you add to your drive will appear here.',
     );
   }
 }

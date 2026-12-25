@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import '../../models/drive_item.dart';
 import 'credentials.dart';
 import 'td_transport.dart';
 import 'tdlib_environment.dart';
@@ -109,59 +108,154 @@ TgUser parseUser(Map<String, dynamic> user) => TgUser(
       isPremium: user['is_premium'] == true,
     );
 
-const sannDriveCaptionPrefix = '#sanndrive';
+String _two(int v) => v.toString().padLeft(2, '0');
 
-String? sannDriveCaptionTag(Map<String, dynamic> content) {
-  final caption =
-      (content['caption'] as Map<String, dynamic>?)?['text'] as String?;
-  if (caption == null) return null;
-  for (final line in caption.split('\n')) {
-    final trimmed = line.trim();
-    if (trimmed.startsWith(sannDriveCaptionPrefix)) return trimmed;
-  }
-  return null;
+String _stamp(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)} '
+    '${_two(d.hour)}.${_two(d.minute)}.${_two(d.second)}';
+
+String _extFromMime(String mime, String fallback) {
+  final sub = mime.split('/').last.toLowerCase();
+  return switch (sub) {
+    'jpeg' => 'jpg',
+    'mpeg' => 'mp3',
+    'quicktime' => 'mov',
+    'x-matroska' => 'mkv',
+    '' => fallback,
+    _ => RegExp(r'^[a-z0-9]{1,5}$').hasMatch(sub) ? sub : fallback,
+  };
 }
 
-DriveItem? driveItemFromMessage(Map<String, dynamic> message) {
+/// Reads a Saved Messages message into a [SavedFile]; null for messages
+/// without a file (text, stickers, polls, ...).
+SavedFile? savedFileFromMessage(Map<String, dynamic> message) {
   final content = message['content'];
   if (content is! Map<String, dynamic>) return null;
-  if (content['@type'] != 'messageDocument') return null;
-  final doc = content['document'];
-  if (doc is! Map<String, dynamic>) return null;
   final messageId = (message['id'] as num?)?.toInt();
   if (messageId == null) return null;
 
-  var name = (doc['file_name'] as String?)?.trim() ?? '';
-  final tag = sannDriveCaptionTag(content);
-  if (tag != null) {
-    final tagged = tag.substring(sannDriveCaptionPrefix.length).trim();
-    if (tagged.isNotEmpty) name = tagged;
+  Object? media;
+  Object? file;
+  final SavedFileKind kind;
+  switch (content['@type']) {
+    case 'messageDocument':
+      media = content['document'];
+      file = media is Map ? media['document'] : null;
+      kind = SavedFileKind.document;
+    case 'messageVideo':
+      media = content['video'];
+      file = media is Map ? media['video'] : null;
+      kind = SavedFileKind.video;
+    case 'messageAudio':
+      media = content['audio'];
+      file = media is Map ? media['audio'] : null;
+      kind = SavedFileKind.audio;
+    case 'messageAnimation':
+      media = content['animation'];
+      file = media is Map ? media['animation'] : null;
+      kind = SavedFileKind.animation;
+    case 'messageVoiceNote':
+      media = content['voice_note'];
+      file = media is Map ? media['voice'] : null;
+      kind = SavedFileKind.voiceNote;
+    case 'messageVideoNote':
+      media = content['video_note'];
+      file = media is Map ? media['video'] : null;
+      kind = SavedFileKind.videoNote;
+    case 'messagePhoto':
+      final photo = content['photo'];
+      final sizes = photo is Map ? photo['sizes'] : null;
+      Map? best;
+      var bestArea = -1;
+      if (sizes is List) {
+        for (final size in sizes.whereType<Map>()) {
+          final area = ((size['width'] as num?)?.toInt() ?? 0) *
+              ((size['height'] as num?)?.toInt() ?? 0);
+          if (area >= bestArea) {
+            best = size;
+            bestArea = area;
+          }
+        }
+      }
+      file = best?['photo'];
+      kind = SavedFileKind.photo;
+    default:
+      return null;
   }
-  if (name.isEmpty) name = 'Document $messageId';
+  if (file is! Map) return null;
+  final fileId = (file['id'] as num?)?.toInt();
+  if (fileId == null) return null;
 
-  final file = doc['document'] as Map<String, dynamic>?;
-  var size = (file?['size'] as num?)?.toInt() ?? 0;
-  if (size <= 0) size = (file?['expected_size'] as num?)?.toInt() ?? 0;
-  final date = (message['date'] as num?)?.toInt() ?? 0;
+  final date = DateTime.fromMillisecondsSinceEpoch(
+      ((message['date'] as num?)?.toInt() ?? 0) * 1000);
+  final mime = media is Map ? media['mime_type'] as String? ?? '' : '';
+  var name = media is Map ? (media['file_name'] as String? ?? '').trim() : '';
+  if (name.isEmpty) {
+    name = switch (kind) {
+      SavedFileKind.photo => 'Photo ${_stamp(date)}.jpg',
+      SavedFileKind.video =>
+        'Video ${_stamp(date)}.${_extFromMime(mime, 'mp4')}',
+      SavedFileKind.audio =>
+        'Audio ${_stamp(date)}.${_extFromMime(mime, 'mp3')}',
+      SavedFileKind.voiceNote => 'Voice note ${_stamp(date)}.ogg',
+      SavedFileKind.videoNote => 'Video message ${_stamp(date)}.mp4',
+      SavedFileKind.animation =>
+        'Animation ${_stamp(date)}.${_extFromMime(mime, 'mp4')}',
+      SavedFileKind.document => 'Document $messageId',
+    };
+  }
 
-  return DriveItem(
-    id: 'tg-$messageId',
-    name: name,
+  var size = (file['size'] as num?)?.toInt() ?? 0;
+  if (size <= 0) size = (file['expected_size'] as num?)?.toInt() ?? 0;
+  final local = file['local'];
+  final localPath = local is Map &&
+          local['is_downloading_completed'] == true &&
+          (local['path'] as String? ?? '').isNotEmpty
+      ? local['path'] as String
+      : null;
+  final caption = content['caption'];
+
+  return SavedFile(
+    messageId: messageId,
+    fileId: fileId,
+    fileName: name,
+    mimeType: mime,
     size: size < 0 ? 0 : size,
-    modified: date > 0
-        ? DateTime.fromMillisecondsSinceEpoch(date * 1000)
-        : DateTime.now(),
-    ext: extOf(name),
-    tgMessageId: messageId,
-    captionTag: tag,
+    date: date,
+    caption: caption is Map ? caption['text'] as String? ?? '' : '',
+    kind: kind,
+    localPath: localPath,
   );
 }
 
-class _PendingUpload {
-  final StreamController<double> controller;
-  int? fileId;
+/// Saved Messages filters that together cover every file-like message.
+const savedFileFilters = [
+  'searchMessagesFilterDocument',
+  'searchMessagesFilterPhotoAndVideo',
+  'searchMessagesFilterAudio',
+  'searchMessagesFilterVoiceNote',
+  'searchMessagesFilterVideoNote',
+  'searchMessagesFilterAnimation',
+];
 
-  _PendingUpload(this.controller);
+class _Upload {
+  _Upload(this.controller);
+
+  final StreamController<UploadEvent> controller;
+  int? messageId;
+  int? fileId;
+  bool canceled = false;
+
+  bool get open => !controller.isClosed && !canceled;
+}
+
+class _Download {
+  _Download(this.controller);
+
+  final StreamController<DownloadEvent> controller;
+  int? fileId;
+  bool finished = false;
+
+  bool get open => !controller.isClosed && !finished;
 }
 
 /// [TgClient] on top of TDLib's JSON interface.
@@ -187,8 +281,10 @@ class TdlibClient implements TgClient {
 
   final _authStates = StreamController<TgAuthState>.broadcast();
   final _pending = <int, Completer<Map<String, dynamic>>>{};
-  final _uploadsByMessage = <int, _PendingUpload>{};
-  final _uploadsByFile = <int, _PendingUpload>{};
+  final _changes = StreamController<SavedMessagesChange>.broadcast();
+  final _uploadsByMessage = <int, _Upload>{};
+  final _uploadsByFile = <int, _Upload>{};
+  final _downloadsByFile = <int, _Download>{};
 
   StreamSubscription<Map<String, dynamic>>? _events;
   TgAuthState _auth = const AuthStarting();
@@ -257,15 +353,16 @@ class TdlibClient implements TgClient {
         final file = event['file'];
         if (file is Map<String, dynamic>) _onFile(file);
       case 'updateMessageSendSucceeded':
-        _finishUpload(event['old_message_id'], null);
+        _uploadSucceeded(event);
       case 'updateMessageSendFailed':
-        final err = event['error'];
-        _finishUpload(
-          event['old_message_id'],
-          err is Map<String, dynamic>
-              ? tdErrorToException(err)
-              : const TgError(0, 'Upload failed'),
-        );
+        _uploadFailed(event);
+      case 'updateNewMessage':
+        final message = event['message'];
+        if (message is Map<String, dynamic>) _onNewMessage(message);
+      case 'updateMessageContent':
+        _onMessageContent(event);
+      case 'updateDeleteMessages':
+        _onDeleteMessages(event);
     }
   }
 
@@ -280,7 +377,14 @@ class TdlibClient implements TgClient {
         unawaited(_onClosed());
       default:
         final parsed = parseAuthorizationState(state);
-        if (parsed != null) _setAuth(parsed);
+        if (parsed == null) return;
+        _setAuth(parsed);
+        // Learn the Saved Messages chat early so live updates can be
+        // filtered to it.
+        if (parsed is AuthReady) {
+          unawaited(_savedMessagesChatId()
+              .then<void>((_) {}, onError: (Object _) {}));
+        }
     }
   }
 
@@ -485,18 +589,101 @@ class TdlibClient implements TgClient {
     return id;
   }
 
+  bool _isSavedChat(Object? chatId) =>
+      chatId is num && chatId.toInt() == _savedMessagesChat;
+
+  // ---- Live changes -------------------------------------------------------
+
   @override
-  Stream<double> upload(String path, {String? caption}) {
-    final controller = StreamController<double>();
-    _startUpload(path, caption, controller);
+  Stream<SavedMessagesChange> get savedMessagesChanges => _changes.stream;
+
+  void _emitChange(SavedMessagesChange change) {
+    if (!_changes.isClosed) _changes.add(change);
+  }
+
+  void _onNewMessage(Map<String, dynamic> message) {
+    if (!_isSavedChat(message['chat_id'])) return;
+    // Our own uploads arrive here while still sending; they are reported
+    // through their upload stream once Telegram has them.
+    if (message['sending_state'] != null) return;
+    final file = savedFileFromMessage(message);
+    if (file != null) _emitChange(SavedFileChanged(file));
+  }
+
+  Future<void> _onMessageContent(Map<String, dynamic> event) async {
+    final chatId = event['chat_id'];
+    if (!_isSavedChat(chatId)) return;
+    try {
+      final message = await _request({
+        '@type': 'getMessage',
+        'chat_id': chatId,
+        'message_id': event['message_id'],
+      });
+      final file = savedFileFromMessage(message);
+      if (file != null) _emitChange(SavedFileChanged(file));
+    } catch (_) {
+      // Gone again or unreachable; the next full sync settles it.
+    }
+  }
+
+  void _onDeleteMessages(Map<String, dynamic> event) {
+    if (!_isSavedChat(event['chat_id'])) return;
+    // Messages merely evicted from TDLib's cache are still in Telegram.
+    if (event['is_permanent'] != true || event['from_cache'] == true) return;
+    final ids = event['message_ids'];
+    if (ids is! List) return;
+    _emitChange(SavedMessagesDeleted([
+      for (final id in ids)
+        if (id is num) id.toInt()
+    ]));
+  }
+
+  // ---- Listing --------------------------------------------------------------
+
+  @override
+  Future<List<SavedFile>> listSavedFiles() async {
+    final chatId = await _savedMessagesChatId();
+    final byId = <int, SavedFile>{};
+    for (final filter in savedFileFilters) {
+      var from = 0;
+      while (true) {
+        final found = await _request({
+          '@type': 'searchChatMessages',
+          'chat_id': chatId,
+          'query': '',
+          'from_message_id': from,
+          'offset': 0,
+          'limit': 100,
+          'filter': {'@type': filter},
+        });
+        final messages = found['messages'];
+        if (messages is! List || messages.isEmpty) break;
+        for (final m in messages.whereType<Map<String, dynamic>>()) {
+          final file = savedFileFromMessage(m);
+          if (file != null) byId[file.messageId] = file;
+        }
+        final next = (found['next_from_message_id'] as num?)?.toInt() ?? 0;
+        if (next == 0 || next == from) break;
+        from = next;
+      }
+    }
+    return byId.values.toList();
+  }
+
+  // ---- Upload ---------------------------------------------------------------
+
+  @override
+  Stream<UploadEvent> uploadFile(String path, {required String caption}) {
+    late final _Upload upload;
+    final controller = StreamController<UploadEvent>(
+      onListen: () => _startUpload(path, caption, upload),
+      onCancel: () => _cancelUpload(upload),
+    );
+    upload = _Upload(controller);
     return controller.stream;
   }
 
-  Future<void> _startUpload(
-    String path,
-    String? caption,
-    StreamController<double> controller,
-  ) async {
+  Future<void> _startUpload(String path, String caption, _Upload upload) async {
     try {
       final chatId = await _savedMessagesChatId();
       final message = await _request({
@@ -505,102 +692,227 @@ class TdlibClient implements TgClient {
         'input_message_content': {
           '@type': 'inputMessageDocument',
           'document': {'@type': 'inputFileLocal', 'path': path},
-          if (caption != null && caption.isNotEmpty)
-            'caption': {'@type': 'formattedText', 'text': caption},
+          // Keep every file a plain document, byte for byte.
+          'disable_content_type_detection': true,
+          'caption': {'@type': 'formattedText', 'text': caption},
         },
       });
-      final pending = _PendingUpload(controller);
       final messageId = (message['id'] as num?)?.toInt();
-      if (messageId != null) _uploadsByMessage[messageId] = pending;
-      final file = ((message['content'] as Map<String, dynamic>?)?['document']
-          as Map<String, dynamic>?)?['document'] as Map<String, dynamic>?;
-      final id = (file?['id'] as num?)?.toInt();
-      if (id != null) {
-        pending.fileId = id;
-        _uploadsByFile[id] = pending;
+      final sent = savedFileFromMessage(message);
+      upload.messageId = messageId;
+      if (upload.canceled) {
+        if (messageId != null) _deletePending(chatId, messageId);
+        return;
       }
-      controller.add(0.0);
+      if (messageId != null) _uploadsByMessage[messageId] = upload;
+      if (sent != null) {
+        upload.fileId = sent.fileId;
+        _uploadsByFile[sent.fileId] = upload;
+      }
+      upload.controller.add(UploadProgress(0, sent?.size ?? 0));
     } catch (e) {
-      if (!controller.isClosed) {
-        controller.addError(e);
-        await controller.close();
+      if (upload.open) {
+        upload.controller.addError(e);
+        await upload.controller.close();
       }
     }
+  }
+
+  void _deletePending(int chatId, int messageId) {
+    unawaited(_request({
+      '@type': 'deleteMessages',
+      'chat_id': chatId,
+      'message_ids': [messageId],
+      'revoke': true,
+    }).then<void>((_) {}, onError: (Object _) {}));
+  }
+
+  void _cancelUpload(_Upload upload) {
+    if (upload.canceled || upload.controller.isClosed) return;
+    upload.canceled = true;
+    final messageId = upload.messageId;
+    if (messageId != null) _uploadsByMessage.remove(messageId);
+    final fileId = upload.fileId;
+    if (fileId != null) _uploadsByFile.remove(fileId);
+    final chatId = _savedMessagesChat;
+    // Deleting the message that is still being sent stops its upload.
+    if (messageId != null && chatId != null) _deletePending(chatId, messageId);
+  }
+
+  _Upload? _takeUpload(Object? oldMessageId) {
+    if (oldMessageId is! num) return null;
+    final upload = _uploadsByMessage.remove(oldMessageId.toInt());
+    final fileId = upload?.fileId;
+    if (fileId != null) _uploadsByFile.remove(fileId);
+    return upload;
+  }
+
+  void _uploadSucceeded(Map<String, dynamic> event) {
+    final upload = _takeUpload(event['old_message_id']);
+    if (upload == null || !upload.open) return;
+    final message = event['message'];
+    final file =
+        message is Map<String, dynamic> ? savedFileFromMessage(message) : null;
+    if (file == null) {
+      upload.controller.addError(const TgError(0, 'Upload failed'));
+    } else {
+      upload.controller.add(UploadDone(file));
+    }
+    upload.controller.close();
+  }
+
+  void _uploadFailed(Map<String, dynamic> event) {
+    final upload = _takeUpload(event['old_message_id']);
+    if (upload == null || !upload.open) return;
+    final err = event['error'];
+    upload.controller.addError(err is Map<String, dynamic>
+        ? tdErrorToException(err)
+        : const TgError(0, 'Upload failed'));
+    upload.controller.close();
+    // A failed message would linger in the chat; the queue sends it again
+    // on retry.
+    final message = event['message'];
+    final chatId = _savedMessagesChat;
+    final id = message is Map ? (message['id'] as num?)?.toInt() : null;
+    if (id != null && chatId != null) {
+      unawaited(_request({
+        '@type': 'deleteMessages',
+        'chat_id': chatId,
+        'message_ids': [id],
+        'revoke': false,
+      }).then<void>((_) {}, onError: (Object _) {}));
+    }
+  }
+
+  // ---- Download -------------------------------------------------------------
+
+  @override
+  Stream<DownloadEvent> downloadFile(int messageId) {
+    late final _Download download;
+    final controller = StreamController<DownloadEvent>(
+      onListen: () => _startDownload(messageId, download),
+      onCancel: () => _cancelDownload(download),
+    );
+    download = _Download(controller);
+    return controller.stream;
+  }
+
+  Future<void> _startDownload(int messageId, _Download download) async {
+    try {
+      final chatId = await _savedMessagesChatId();
+      final message = await _request({
+        '@type': 'getMessage',
+        'chat_id': chatId,
+        'message_id': messageId,
+      });
+      final saved = savedFileFromMessage(message);
+      if (saved == null) throw const TgError(400, 'This message has no file');
+      if (!download.open) return;
+      final local = saved.localPath;
+      if (local != null) {
+        _finishDownload(download, local);
+        return;
+      }
+      download.fileId = saved.fileId;
+      _downloadsByFile[saved.fileId] = download;
+      download.controller.add(DownloadProgress(0, saved.size));
+      final file = await _request({
+        '@type': 'downloadFile',
+        'file_id': saved.fileId,
+        'priority': 16,
+        'offset': 0,
+        'limit': 0,
+        'synchronous': false,
+      });
+      _onFile(file);
+    } catch (e) {
+      final fileId = download.fileId;
+      if (fileId != null) _downloadsByFile.remove(fileId);
+      if (download.open) {
+        download.finished = true;
+        download.controller.addError(e);
+        await download.controller.close();
+      }
+    }
+  }
+
+  void _finishDownload(_Download download, String path) {
+    if (!download.open) return;
+    download.finished = true;
+    final fileId = download.fileId;
+    if (fileId != null) _downloadsByFile.remove(fileId);
+    download.controller.add(DownloadDone(path));
+    download.controller.close();
+  }
+
+  void _cancelDownload(_Download download) {
+    if (download.finished) return;
+    download.finished = true;
+    final fileId = download.fileId;
+    if (fileId == null) return;
+    _downloadsByFile.remove(fileId);
+    unawaited(_request({
+      '@type': 'cancelDownloadFile',
+      'file_id': fileId,
+      'only_if_pending': false,
+    }).then<void>((_) {}, onError: (Object _) {}));
   }
 
   void _onFile(Map<String, dynamic> file) {
     final id = (file['id'] as num?)?.toInt();
     if (id == null) return;
-    final pending = _uploadsByFile[id];
-    if (pending == null || pending.controller.isClosed) return;
-    final remote = file['remote'] as Map<String, dynamic>?;
-    if (remote == null) return;
-    final uploaded = (remote['uploaded_size'] as num?)?.toDouble() ?? 0;
-    var total = (file['size'] as num?)?.toDouble() ?? 0;
-    if (total <= 0) total = (file['expected_size'] as num?)?.toDouble() ?? 0;
-    if (total > 0) {
-      pending.controller.add((uploaded / total).clamp(0.0, 1.0));
+    var total = (file['size'] as num?)?.toInt() ?? 0;
+    if (total <= 0) total = (file['expected_size'] as num?)?.toInt() ?? 0;
+
+    final upload = _uploadsByFile[id];
+    final remote = file['remote'];
+    if (upload != null && upload.open && remote is Map) {
+      final sent = (remote['uploaded_size'] as num?)?.toInt() ?? 0;
+      upload.controller.add(UploadProgress(sent, total));
+    }
+
+    final download = _downloadsByFile[id];
+    final local = file['local'];
+    if (download != null && download.open && local is Map) {
+      final path = local['path'] as String? ?? '';
+      if (local['is_downloading_completed'] == true && path.isNotEmpty) {
+        _finishDownload(download, path);
+      } else {
+        final received = (local['downloaded_size'] as num?)?.toInt() ?? 0;
+        download.controller.add(DownloadProgress(received, total));
+      }
     }
   }
 
-  void _finishUpload(dynamic oldMessageId, Exception? error) {
-    final id = (oldMessageId as num?)?.toInt();
-    if (id == null) return;
-    final pending = _uploadsByMessage.remove(id);
-    if (pending == null) return;
-    final fileId = pending.fileId;
-    if (fileId != null) _uploadsByFile.remove(fileId);
-    if (pending.controller.isClosed) return;
-    if (error == null) {
-      pending.controller.add(1.0);
-    } else {
-      pending.controller.addError(error);
-    }
-    pending.controller.close();
-  }
+  // ---- Edit / delete --------------------------------------------------------
 
-  Future<List<Map<String, dynamic>>> listDocuments({int max = 500}) async {
+  @override
+  Future<SavedFile> editCaption(int messageId, String caption) async {
     final chatId = await _savedMessagesChatId();
-    final out = <Map<String, dynamic>>[];
-    var from = 0;
-    while (out.length < max) {
-      final found = await _request({
-        '@type': 'searchChatMessages',
-        'chat_id': chatId,
-        'query': '',
-        'from_message_id': from,
-        'offset': 0,
-        'limit': 100,
-        'filter': {'@type': 'searchMessagesFilterDocument'},
-      });
-      final messages = found['messages'];
-      if (messages is! List || messages.isEmpty) break;
-      for (final m in messages) {
-        if (m is Map<String, dynamic>) out.add(m);
-      }
-      var next = (found['next_from_message_id'] as num?)?.toInt() ?? 0;
-      if (next == 0) {
-        final last = messages.last;
-        next = last is Map<String, dynamic>
-            ? (last['id'] as num?)?.toInt() ?? 0
-            : 0;
-        if (next == from) break;
-      }
-      if (next == 0) break;
-      from = next;
-    }
-    return out;
+    final message = await _request({
+      '@type': 'editMessageCaption',
+      'chat_id': chatId,
+      'message_id': messageId,
+      'caption': {'@type': 'formattedText', 'text': caption},
+    });
+    final file = savedFileFromMessage(message);
+    if (file == null) throw const TgError(400, 'This message has no file');
+    return file;
   }
 
   @override
-  Future<List<DriveItem>> fetchDriveItems() async {
-    final messages = await listDocuments();
-    final items = <DriveItem>[];
-    for (final message in messages) {
-      final item = driveItemFromMessage(message);
-      if (item != null) items.add(item);
+  Future<void> deleteMessages(List<int> messageIds) async {
+    if (messageIds.isEmpty) return;
+    final chatId = await _savedMessagesChatId();
+    for (var i = 0; i < messageIds.length; i += 100) {
+      await _request({
+        '@type': 'deleteMessages',
+        'chat_id': chatId,
+        'message_ids': messageIds.sublist(
+            i, i + 100 > messageIds.length ? messageIds.length : i + 100),
+        'revoke': true,
+      });
     }
-    return items;
   }
 
   void _failPending(Object error) {
@@ -609,14 +921,24 @@ class TdlibClient implements TgClient {
     for (final completer in pending) {
       if (!completer.isCompleted) completer.completeError(error);
     }
-    for (final upload in _uploadsByMessage.values) {
-      if (!upload.controller.isClosed) {
+    final uploads = {..._uploadsByMessage.values, ..._uploadsByFile.values};
+    _uploadsByMessage.clear();
+    _uploadsByFile.clear();
+    for (final upload in uploads) {
+      if (upload.open) {
         upload.controller.addError(error);
         upload.controller.close();
       }
     }
-    _uploadsByMessage.clear();
-    _uploadsByFile.clear();
+    final downloads = [..._downloadsByFile.values];
+    _downloadsByFile.clear();
+    for (final download in downloads) {
+      if (download.open) {
+        download.finished = true;
+        download.controller.addError(error);
+        download.controller.close();
+      }
+    }
   }
 
   @override
@@ -628,5 +950,6 @@ class TdlibClient implements TgClient {
     _events = null;
     _failPending(const TgError(0, 'Client disposed'));
     _authStates.close();
+    _changes.close();
   }
 }
