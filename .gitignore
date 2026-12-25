@@ -42,3 +42,10 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# TDLib native builds, fetched by tool/tdlib/fetch.sh (pinned in tool/tdlib/versions.env)
+/.tdlib-cache/
+/android/app/src/main/jniLibs/
+/windows/tdlib/
+/macos/tdlib/
+/ios/tdlib/
