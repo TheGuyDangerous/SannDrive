@@ -44,15 +44,20 @@ void main() {
         isNot(await DatabaseKeyStore(FakeSecretStore()).load()));
   });
 
-  test('without usable secure storage the database stays unencrypted',
+  test('without usable secure storage it says so instead of going unencrypted',
       () async {
     secrets.failing = true;
-    expect(await keys.load(), '');
+    await expectLater(keys.load(), throwsA(isA<SecureStorageUnavailable>()));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(DatabaseKeyStore.storedFlag), isNull);
   });
 
-  test('storage that silently drops writes is treated as unusable', () async {
+  test('storage that silently drops writes is reported as unusable', () async {
     secrets.dropWrites = true;
-    expect(await keys.load(), '');
+    final error =
+        await keys.load().then<Object?>((_) => null, onError: (Object e) => e);
+    expect(error, isA<SecureStorageUnavailable>());
+    expect(error.toString(), contains('keychain'));
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool(DatabaseKeyStore.storedFlag), isNull);
   });

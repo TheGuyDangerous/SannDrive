@@ -125,6 +125,15 @@ void main() {
       expect(td.sent('setTdlibParameters'), hasLength(1));
     });
 
+    test('a keychain that cannot hold a key is reported, never skipped',
+        () async {
+      env.keyError = SecureStorageUnavailable(StateError('no keyring'));
+      await client.start();
+      await reach<AuthFailed>();
+      expect((client.authState as AuthFailed).message, contains('unencrypted'));
+      expect(td.sent('setTdlibParameters'), isEmpty);
+    });
+
     test('an existing session goes straight to ready', () async {
       td.loggedIn = true;
       await client.start();
