@@ -204,83 +204,35 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
+      - uses: ./.github/actions/apple-build
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - uses: actions/cache@v6
+          build-name: ${{ needs.version.outputs.name }}
+          build-number: ${{ needs.version.outputs.number }}
+
+  apple-intel:
+    # When no arm64 runner can be had (the job then ends up cancelled with
+    # "not acquired by Runner of type hosted"), build on an Intel runner.
+    name: macos + ios (intel fallback)
+    needs: [analyze, version, apple]
+    if: ${{ !cancelled() && needs.analyze.result == 'success' && needs.apple.result == 'cancelled' }}
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/apple-build
         with:
-          path: .tdlib-cache
-          key: tdlib-apple-${{ hashFiles('tool/tdlib/versions.env') }}
-      - run: bash tool/tdlib/fetch.sh macos ios
-      - name: Build macOS release
-        env:
-          BUILD_NAME: ${{ needs.version.outputs.name }}
-          BUILD_NUMBER: ${{ needs.version.outputs.number }}
-        run: |
-          defines=()
-          [ -n "$TG_API_ID" ] && defines+=("--dart-define=TG_API_ID=$TG_API_ID")
-          [ -n "$TG_API_HASH" ] && defines+=("--dart-define=TG_API_HASH=$TG_API_HASH")
-          flutter build macos --release \
-            --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" "${defines[@]}"
-      - name: Check signature and TDLib symbols
-        run: |
-          set -euo pipefail
-          app=build/macos/Build/Products/Release/SannDrive.app
-          symbols="$(nm -gU "$app/Contents/MacOS/SannDrive")"
-          grep -q ' _td_create_client_id$' <<<"$symbols" || { echo "TDLib is not linked into $app"; exit 1; }
-          codesign --verify --deep --strict --verbose=2 "$app"
-          codesign -dv "$app" 2>&1 | grep -E 'Signature|TeamIdentifier'
-      - name: Package DMG
-        run: |
-          set -euo pipefail
-          staging="$RUNNER_TEMP/dmg"
-          mkdir -p "$staging"
-          ditto build/macos/Build/Products/Release/SannDrive.app "$staging/SannDrive.app"
-          ln -s /Applications "$staging/Applications"
-          # hdiutil on hosted runners sometimes fails with "Resource busy"; retry.
-          for attempt in 1 2 3; do
-            hdiutil create -volname SannDrive -srcfolder "$staging" -fs HFS+ -format UDZO -ov SannDrive-macos.dmg && break
-            [ "$attempt" = 3 ] && exit 1
-            sleep 10
-          done
-      - uses: actions/upload-artifact@v7
-        with:
-          name: macos
-          path: SannDrive-macos.dmg
-          if-no-files-found: error
-      - name: Build iOS release (unsigned)
-        env:
-          BUILD_NAME: ${{ needs.version.outputs.name }}
-          BUILD_NUMBER: ${{ needs.version.outputs.number }}
-        run: |
-          defines=()
-          [ -n "$TG_API_ID" ] && defines+=("--dart-define=TG_API_ID=$TG_API_ID")
-          [ -n "$TG_API_HASH" ] && defines+=("--dart-define=TG_API_HASH=$TG_API_HASH")
-          flutter build ios --release --no-codesign \
-            --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" "${defines[@]}"
-      - name: Package IPA
-        env:
-          BUILD_NAME: ${{ needs.version.outputs.name }}
-        run: |
-          set -euo pipefail
-          app=build/ios/iphoneos/Runner.app
-          symbols="$(nm -gU "$app/Runner")"
-          grep -q ' _td_create_client_id$' <<<"$symbols" || { echo "TDLib is not linked into $app"; exit 1; }
-          payload="$RUNNER_TEMP/ipa/Payload"
-          mkdir -p "$payload"
-          ditto "$app" "$payload/Runner.app"
-          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/SannDrive-v$BUILD_NAME-ios-unsigned.ipa" Payload)
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ios
-          path: SannDrive-v*-ios-unsigned.ipa
-          if-no-files-found: error
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          build-name: ${{ needs.version.outputs.name }}
+          build-number: ${{ needs.version.outputs.number }}
 
   release:
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [actionlint, test, version, android, windows, apple]
+    if: >-
+      ${{ !cancelled() && github.event_name != 'pull_request'
+      && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+      && needs.actionlint.result == 'success' && needs.test.result == 'success'
+      && needs.android.result == 'success' && needs.windows.result == 'success'
+      && (needs.apple.result == 'success' || needs.apple-intel.result == 'success') }}
+    needs: [actionlint, test, version, android, windows, apple, apple-intel]
     runs-on: ubuntu-latest
     permissions:
       contents: write
