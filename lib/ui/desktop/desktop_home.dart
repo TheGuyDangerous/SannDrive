@@ -11,6 +11,7 @@ import '../../shared/controllers/drive_controller.dart';
 import '../../shared/models/drive_item.dart';
 import '../../shared/services/upload/upload_queue.dart';
 import '../../theme/desktop_theme.dart';
+import 'desktop_settings.dart';
 import 'drop_overlay.dart';
 import 'storage_view.dart';
 import 'type_style.dart';
@@ -40,7 +41,6 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
   static const _sections = [
     (icon: Iconsax.folder_2, label: 'My Drive'),
     (icon: Iconsax.clock, label: 'Recent'),
-    (icon: Iconsax.people, label: 'Shared'),
     (icon: Iconsax.driver, label: 'Storage'),
   ];
 
@@ -475,13 +475,17 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
               onSelected: (v) {
                 if (v == 'signout') {
                   ref.read(authControllerProvider.notifier).logOut();
+                } else if (v == 'settings') {
+                  showDesktopSettings(context);
                 }
               },
               child: CircleAvatar(
                 radius: 16,
                 backgroundColor: scheme.primaryContainer,
                 child: Text(
-                  'S',
+                  ref.watch(authControllerProvider
+                          .select((a) => a.user?.initial)) ??
+                      'S',
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
@@ -650,10 +654,8 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
 
   Widget _body(BuildContext context) {
     switch (_section) {
-      case 3:
-        return const StorageView();
       case 2:
-        return _emptyShared(context);
+        return const StorageView();
       default:
         return _fileArea(context);
     }
@@ -688,38 +690,6 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
             drive.searching
                 ? 'Nothing in your drive matches "${drive.query.trim()}".'
                 : 'Drop files here or use Add to fill this folder.',
-            style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _emptyShared(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child:
-                Icon(Iconsax.people, size: 30, color: scheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: 16),
-          Text('Nothing shared yet',
-              style: Theme.of(context)
-                  .textTheme
-                  .titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w500)),
-          const SizedBox(height: 6),
-          Text(
-            'Files shared with you will appear here.',
             style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
           ),
         ],
