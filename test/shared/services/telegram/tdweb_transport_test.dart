@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -19,7 +18,6 @@ class FakePage implements TdwebJs {
   final saved = <(int, int, String)>[];
   final wiped = <String>[];
   final onEvent = <int, void Function(String)>{};
-  final handlers = <String, Json? Function(Json query)>{};
   Object? createError;
   Json saveResult = {'@type': 'ok'};
 
@@ -35,14 +33,6 @@ class FakePage implements TdwebJs {
   Future<void> send(int clientId, String queryJson) async {
     final query = jsonDecode(queryJson) as Json;
     sent.add((clientId, query));
-    final handler = handlers[query['@type']];
-    if (handler == null) return;
-    final answer = handler(query);
-    if (answer == null) return;
-    scheduleMicrotask(() => push(clientId, {
-          ...answer,
-          if (query.containsKey('@extra')) '@extra': query['@extra'],
-        }));
   }
 
   @override
@@ -56,11 +46,6 @@ class FakePage implements TdwebJs {
 
   void push(int clientId, Json event) =>
       onEvent[clientId]!(jsonEncode({...event, '@client_id': clientId}));
-
-  List<Json> queries(String type) => [
-        for (final (_, q) in sent)
-          if (q['@type'] == type) q
-      ];
 }
 
 /// The page with TDLib itself behind it: FakeTdlib plays Telegram, so the
@@ -77,6 +62,7 @@ class PageOverFakeTdlib implements TdwebJs {
   }
 
   final FakeTdlib td;
+  final saved = <(int, int, String)>[];
   final _tdIds = <int, int>{};
   final _pageIds = <int, int>{};
   final _onEvent = <int, void Function(String)>{};
@@ -95,32 +81,13 @@ class PageOverFakeTdlib implements TdwebJs {
       td.send(_tdIds[clientId]!, jsonDecode(queryJson) as Json);
 
   @override
-  Future<String> saveFile(int clientId, int fileId, String fileName) async =>
-      jsonEncode({'@type': 'ok'});
+  Future<String> saveFile(int clientId, int fileId, String fileName) async {
+    saved.add((clientId, fileId, fileName));
+    return jsonEncode({'@type': 'ok'});
+  }
 
   @override
   Future<void> wipe(String instanceName) async {}
-}
-
-Json docMessage(int id, int fileId) => {
-      '@type': 'message',
-      'id': id,
-      'content': {
-        '@type': 'messageDocument',
-        'document': {
-          '@type': 'document',
-          'file_name': 'a.pdf',
-          'document': {'@type': 'file', 'id': fileId, 'size': 100},
-        },
-      },
-    };
-
-void savedMessages(FakePage page, {int fileId = 55}) {
-  page.handlers['getMe'] = (_) => {'@type': 'user', 'id': 777};
-  page.handlers['createPrivateChat'] =
-      (q) => {'@type': 'chat', 'id': q['user_id']};
-  page.handlers['getMessage'] = (q) => docMessage(q['message_id'], fileId);
-  page.handlers['downloadFile'] = (q) => {'@type': 'file', 'id': fileId};
 }
 
 void main() {
@@ -213,120 +180,75 @@ void main() {
     });
   });
 
-  group('downloads', () {
-    test('fetch the document and hand it to the browser', () async {
-      savedMessages(page);
-      transport.createClientId();
-      final progress = await transport
-          .downloadDocument(messageId: 9, fileName: 'Report.pdf')
-          .toList();
-
-      expect(progress, [0.0, 1.0]);
-      expect(page.queries('getMessage').single['chat_id'], 777);
-      expect(page.queries('getMessage').single['message_id'], 9);
-      final download = page.queries('downloadFile').single;
-      expect(download['file_id'], 55);
-      expect(download['synchronous'], isTrue);
-      expect(page.saved, [(1, 55, 'Report.pdf')]);
-      // The transport's own answers never reach TdlibClient.
-      expect(events, isEmpty);
-    });
-
-    test('report progress from updateFile, which still reaches events',
-        () async {
-      savedMessages(page, fileId: 56);
-      final release = Completer<void>();
-      page.handlers['downloadFile'] = (q) {
-        release.future.then((_) => page.push(1, {
-              '@type': 'file',
-              'id': 56,
-              '@extra': q['@extra'],
-            }));
-        return null;
-      };
-      transport.createClientId();
-      final progress = <double>[];
-      final done = Completer<void>();
-      transport
-          .downloadDocument(messageId: 10, fileName: 'Clip.mp4')
-          .listen(progress.add, onDone: done.complete);
-      await waitUntil(() => page.queries('downloadFile').isNotEmpty);
-
-      final update = {
-        '@type': 'updateFile',
-        'file': {
+  group('saving downloads in the browser', () {
+    Json file(int id, String path) => {
           '@type': 'file',
-          'id': 56,
-          'size': 400,
-          'local': {'downloaded_size': 100},
-        },
-      };
-      page.push(1, update);
-      release.complete();
-      await done.future;
+          'id': id,
+          'size': 100,
+          'local': {'path': path, 'is_downloading_completed': true},
+        };
 
-      expect(progress, [0.0, 0.25, 1.0]);
+    test('reads the file back by the id TDLib gave its path', () async {
+      final id = transport.createClientId();
+      page.push(
+          id, {'@type': 'updateFile', 'file': file(55, '/tdlib/f/a.pdf')});
+      await pumpEventQueue();
+      await transport.saveDownloadedFile('/tdlib/f/a.pdf', 'Report.pdf');
+      expect(page.saved, [(1, 55, 'Report.pdf')]);
+      // The update still reaches TdlibClient.
       expect(events.single['@type'], 'updateFile');
     });
 
-    test('use the newest client', () async {
-      savedMessages(page);
-      transport.createClientId();
-      transport.createClientId();
-      await transport
-          .downloadDocument(messageId: 1, fileName: 'x.bin')
-          .drain<void>();
-      expect(page.sent.map((s) => s.$1).toSet(), {2});
+    test('finds files nested in answers, such as a message', () async {
+      final id = transport.createClientId();
+      page.push(id, {
+        '@type': 'message',
+        'id': 9,
+        'content': {
+          '@type': 'messageDocument',
+          'document': {'@type': 'document', 'document': file(56, '/tdlib/b')},
+        },
+        '@extra': 4,
+      });
+      await pumpEventQueue();
+      await transport.saveDownloadedFile('/tdlib/b', 'b.bin');
+      expect(page.saved.single.$2, 56);
     });
 
-    test('fail clearly when the message has no document', () async {
-      savedMessages(page);
-      page.handlers['getMessage'] = (q) => {
-            '@type': 'message',
-            'id': q['message_id'],
-            'content': {'@type': 'messageText'},
-          };
+    test('uses the newest client', () async {
       transport.createClientId();
-      await expectLater(
-        transport.downloadDocument(messageId: 3, fileName: 'x').drain<void>(),
-        throwsA(isA<TgError>()),
-      );
+      final second = transport.createClientId();
+      page.push(second, {'@type': 'updateFile', 'file': file(57, '/c')});
+      await pumpEventQueue();
+      await transport.saveDownloadedFile('/c', 'c');
+      expect(page.saved.single.$1, 2);
     });
 
-    test('turn TDLib errors into exceptions', () async {
-      savedMessages(page);
-      page.handlers['downloadFile'] = (_) => {
-            '@type': 'error',
-            'code': 429,
-            'message': 'Too Many Requests: retry after 8',
-          };
+    test('refuses paths TDLib never reported', () async {
       transport.createClientId();
-      await expectLater(
-        transport.downloadDocument(messageId: 3, fileName: 'x').drain<void>(),
-        throwsA(
-            isA<FloodWaitException>().having((e) => e.seconds, 'seconds', 8)),
-      );
+      await expectLater(transport.saveDownloadedFile('/unknown', 'x'),
+          throwsA(isA<TgError>()));
+      expect(page.saved, isEmpty);
     });
 
-    test('report a failed browser save', () async {
-      savedMessages(page);
+    test('reports a failed browser save', () async {
+      final id = transport.createClientId();
+      page.push(id, {'@type': 'updateFile', 'file': file(58, '/d')});
+      await pumpEventQueue();
       page.saveResult = {
         '@type': 'error',
         'code': 400,
         'message': 'File is not loaded',
       };
-      transport.createClientId();
       await expectLater(
-        transport.downloadDocument(messageId: 3, fileName: 'x').drain<void>(),
-        throwsA(isA<TgError>()),
-      );
+          transport.saveDownloadedFile('/d', 'd'), throwsA(isA<TgError>()));
     });
 
-    test('need a running client', () async {
+    test('saveDownloadInBrowser needs the tdweb transport', () async {
+      await expectLater(saveDownloadInBrowser(FakeTdlib(), '/x', 'x'),
+          throwsA(isA<TgError>()));
       await expectLater(
-        transport.downloadDocument(messageId: 3, fileName: 'x').drain<void>(),
-        throwsA(isA<TgError>()),
-      );
+          saveDownloadInBrowser(null, '/x', 'x'), throwsA(isA<TgError>()));
     });
   });
 
@@ -351,14 +273,12 @@ void main() {
     const creds = TgCredentials(
         apiId: 123456, apiHash: '0123456789abcdef0123456789abcdef');
 
-    test('logs in, uploads a picked file and survives logout', () async {
+    test('logs in, uploads a picked file, downloads it and logs out', () async {
       final td = FakeTdlib(password: 'hunter2');
-      td.handlers['getMe'] = (id, q) => {'@type': 'user', 'id': 777};
-      td.handlers['createPrivateChat'] =
-          (id, q) => {'@type': 'chat', 'id': q['user_id']};
-      td.handlers['sendMessage'] = (id, q) => docMessage(-1, 42);
+      final page = PageOverFakeTdlib(td);
+      final transport = TdwebTransport(page);
       final client = TdlibClient(
-        transport: TdwebTransport(PageOverFakeTdlib(td)),
+        transport: transport,
         credentials: creds,
         environment: FakeTdlibEnvironment(),
         retryDelay: const Duration(milliseconds: 1),
@@ -376,10 +296,9 @@ void main() {
       await client.checkPassword('hunter2');
       await waitUntil(() => client.authState is AuthReady);
 
-      client
-          .upload(browserFilePath('file1', 'a.pdf'))
-          .listen((_) {}, onError: (Object _) {});
-      await waitUntil(() => td.sent('sendMessage').isNotEmpty);
+      final uploaded = await client
+          .uploadFile(browserFilePath('file1', 'a.pdf'), caption: '')
+          .firstWhere((e) => e is UploadDone) as UploadDone;
       final content =
           td.sent('sendMessage').single['input_message_content'] as Json;
       // The page swaps this path for the picked Blob (inputFileBlob).
@@ -387,6 +306,13 @@ void main() {
         '@type': 'inputFileLocal',
         'path': 'browser-file:file1/a.pdf',
       });
+
+      final done = await client
+          .downloadFile(uploaded.file.messageId)
+          .firstWhere((e) => e is DownloadDone) as DownloadDone;
+      await transport.saveDownloadedFile(done.path, 'a.pdf');
+      expect(page.saved.single.$3, 'a.pdf');
+      expect(page.saved.single.$2, uploaded.file.fileId);
 
       await client.logOut();
       await waitUntil(() => client.authState is AuthWaitPhone);

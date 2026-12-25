@@ -21,15 +21,9 @@ class TdwebTransport implements TdTransport {
   final String instanceName;
 
   final _events = StreamController<Map<String, dynamic>>.broadcast();
-  final _internal = <String, Completer<Map<String, dynamic>>>{};
-  final _downloads = <int, StreamController<double>>{};
+  final _fileIdsByPath = <String, int>{};
   int _lastClientId = 0;
-  int _internalSeq = 0;
   int _logVerbosityLevel = 1;
-
-  // Queries the transport sends for itself (downloads) carry string extras
-  // with this prefix; their answers never reach [events].
-  static const _internalExtra = 'sanndrive-web:';
 
   /// tdweb TdClient options for new clients.
   Map<String, Object?> get clientOptions => {
@@ -83,109 +77,60 @@ class TdwebTransport implements TdTransport {
 
   /// Routes one event from the page. Public for tests.
   void onEvent(Map<String, dynamic> event) {
-    final extra = event['@extra'];
-    if (extra is String && extra.startsWith(_internalExtra)) {
-      final completer = _internal.remove(extra);
-      if (completer != null) {
-        if (event['@type'] == 'error') {
-          completer.completeError(tdErrorToException(event));
-        } else {
-          completer.complete(event);
-        }
-      }
-      return;
-    }
-    if (event['@type'] == 'updateFile') _onFile(event['file']);
+    _rememberFiles(event);
     if (!_events.isClosed) _events.add(event);
   }
 
-  Future<Map<String, dynamic>> _query(
-      int clientId, Map<String, dynamic> query) {
-    final extra = '$_internalExtra${++_internalSeq}';
-    final completer = Completer<Map<String, dynamic>>();
-    _internal[extra] = completer;
-    send(clientId, {...query, '@extra': extra});
-    return completer.future;
-  }
-
-  void _onFile(Object? file) {
-    if (file is! Map) return;
-    final id = (file['id'] as num?)?.toInt();
-    final progress = id == null ? null : _downloads[id];
-    if (progress == null || progress.isClosed) return;
-    var total = (file['size'] as num?)?.toDouble() ?? 0;
-    if (total <= 0) total = (file['expected_size'] as num?)?.toDouble() ?? 0;
-    final local = file['local'];
-    final got =
-        local is Map ? (local['downloaded_size'] as num?)?.toDouble() ?? 0 : 0;
-    if (total > 0) progress.add((got / total).clamp(0.0, 1.0));
-  }
-
-  /// Downloads the document in Saved Messages message [messageId] with the
-  /// newest client and hands it to the browser as [fileName]. Emits
-  /// progress from 0 to 1, then closes; errors are TgError or
-  /// FloodWaitException.
-  Stream<double> downloadDocument({
-    required int messageId,
-    required String fileName,
-  }) {
-    final controller = StreamController<double>();
-    _download(_lastClientId, messageId, fileName, controller);
-    return controller.stream;
-  }
-
-  Future<void> _download(int clientId, int messageId, String fileName,
-      StreamController<double> controller) async {
-    int? fileId;
-    try {
-      if (clientId == 0) throw const TgError(0, 'Telegram is not running');
-      final me = await _query(clientId, {'@type': 'getMe'});
-      final chat = await _query(clientId, {
-        '@type': 'createPrivateChat',
-        'user_id': me['id'],
-        'force': false,
-      });
-      final message = await _query(clientId, {
-        '@type': 'getMessage',
-        'chat_id': chat['id'],
-        'message_id': messageId,
-      });
-      fileId = _documentFileId(message);
-      if (fileId == null) {
-        throw const TgError(0, 'This message has no file to download');
+  // TdlibClient reports a finished download by its local path, but tdweb
+  // reads files back by id, so remember which id each path belongs to.
+  void _rememberFiles(Object? value) {
+    if (value is List) {
+      for (final v in value) {
+        _rememberFiles(v);
       }
-      _downloads[fileId] = controller;
-      controller.add(0.0);
-      await _query(clientId, {
-        '@type': 'downloadFile',
-        'file_id': fileId,
-        'priority': 32,
-        'offset': 0,
-        'limit': 0,
-        'synchronous': true,
-      });
-      final saved = jsonDecode(await _js.saveFile(clientId, fileId, fileName));
-      if (saved is Map<String, dynamic> && saved['@type'] == 'error') {
-        throw tdErrorToException(saved);
+    } else if (value is Map) {
+      if (value['@type'] == 'file') {
+        final id = (value['id'] as num?)?.toInt();
+        final local = value['local'];
+        final path = local is Map ? local['path'] : null;
+        if (id != null && path is String && path.isNotEmpty) {
+          _fileIdsByPath[path] = id;
+        }
+        return;
       }
-      if (!controller.isClosed) controller.add(1.0);
-    } catch (e) {
-      if (!controller.isClosed) controller.addError(e);
-    } finally {
-      if (fileId != null) _downloads.remove(fileId);
-      if (!controller.isClosed) await controller.close();
+      for (final v in value.values) {
+        if (v is Map || v is List) _rememberFiles(v);
+      }
     }
   }
 
-  static int? _documentFileId(Map<String, dynamic> message) {
-    final content = message['content'];
-    if (content is! Map || content['@type'] != 'messageDocument') return null;
-    final document = content['document'];
-    final file = document is Map ? document['document'] : null;
-    return file is Map ? (file['id'] as num?)?.toInt() : null;
+  /// Hands a file TDLib finished downloading (TgClient.downloadFile's
+  /// path) to the browser as a normal download named [fileName].
+  Future<void> saveDownloadedFile(String localPath, String fileName) async {
+    final fileId = _fileIdsByPath[localPath];
+    if (fileId == null || _lastClientId == 0) {
+      throw const TgError(0, 'This file isn\'t downloaded in this browser');
+    }
+    final saved =
+        jsonDecode(await _js.saveFile(_lastClientId, fileId, fileName));
+    if (saved is Map<String, dynamic> && saved['@type'] == 'error') {
+      throw tdErrorToException(saved);
+    }
   }
 
   /// Deletes TDLib's browser storage (database and downloaded files). Only
   /// while no client is open, as when the database key was lost.
   Future<void> wipeStorage() => _js.wipe(instanceName);
+}
+
+/// On the web, hands a finished download ([localPath] from
+/// TgClient.downloadFile) to the browser. Throws when [transport] isn't
+/// tdweb's or the file can't be read back.
+Future<void> saveDownloadInBrowser(
+    TdTransport? transport, String localPath, String fileName) {
+  if (transport is! TdwebTransport) {
+    return Future.error(
+        const TgError(0, 'Browser downloads need the web version'));
+  }
+  return transport.saveDownloadedFile(localPath, fileName);
 }
