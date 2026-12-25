@@ -134,7 +134,10 @@ jobs:
           mkdir -p dist
           for abi in arm64-v8a armeabi-v7a x86_64; do
             apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
-            unzip -l "$apk" | grep -q "lib/$abi/libtdjson.so" || { echo "libtdjson.so missing from $apk"; exit 1; }
+            # Capture first: grep -q would close the pipe early and, with
+            # pipefail, fail the check.
+            listing="$(unzip -l "$apk")"
+            grep -q "lib/$abi/libtdjson.so" <<<"$listing" || { echo "libtdjson.so missing from $apk"; exit 1; }
             cp "$apk" "dist/SannDrive-android-$abi.apk"
           done
           rm -f android/key.properties
@@ -222,8 +225,8 @@ jobs:
         run: |
           set -euo pipefail
           app=build/macos/Build/Products/Release/SannDrive.app
-          nm -gU "$app/Contents/MacOS/SannDrive" | grep -q ' _td_create_client_id$' \
-            || { echo "TDLib is not linked into $app"; exit 1; }
+          symbols="$(nm -gU "$app/Contents/MacOS/SannDrive")"
+          grep -q ' _td_create_client_id$' <<<"$symbols" || { echo "TDLib is not linked into $app"; exit 1; }
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv "$app" 2>&1 | grep -E 'Signature|TeamIdentifier'
       - name: Package DMG
@@ -276,8 +279,8 @@ jobs:
         run: |
           set -euo pipefail
           app=build/ios/iphoneos/Runner.app
-          nm -gU "$app/Runner" | grep -q ' _td_create_client_id$' \
-            || { echo "TDLib is not linked into $app"; exit 1; }
+          symbols="$(nm -gU "$app/Runner")"
+          grep -q ' _td_create_client_id$' <<<"$symbols" || { echo "TDLib is not linked into $app"; exit 1; }
           payload="$RUNNER_TEMP/ipa/Payload"
           mkdir -p "$payload"
           ditto "$app" "$payload/Runner.app"
