@@ -11,11 +11,11 @@ class DropOverlay extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return IgnorePointer(
       child: Container(
-        color: scheme.primary.withOpacity(0.10),
+        color: scheme.primary.withValues(alpha: 0.10),
         alignment: Alignment.center,
         child: CustomPaint(
           painter: _DashedBorderPainter(
-            color: scheme.primary.withOpacity(0.50),
+            color: scheme.primary.withValues(alpha: 0.50),
             radius: 32,
             strokeWidth: 2,
             dash: 10,

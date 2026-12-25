@@ -1,8 +1,17 @@
-import 'dart:async';
-import 'dart:io';
+import '../../models/drive_item.dart';
 
-import 'auth.dart';
+/// An error returned by TDLib (`{"@type": "error", "code": ..., "message": ...}`).
+class TgError implements Exception {
+  final int code;
+  final String message;
 
+  const TgError(this.code, this.message);
+
+  @override
+  String toString() => message;
+}
+
+/// Telegram asked the client to wait before repeating a request.
 class FloodWaitException implements Exception {
   final int seconds;
   const FloodWaitException(this.seconds);
@@ -11,77 +20,192 @@ class FloodWaitException implements Exception {
   String toString() => 'FLOOD_WAIT ($seconds s)';
 }
 
-abstract class TgClient {
-  Stream<AuthStep> get authSteps;
-  Future<void> initialize();
-  Future<void> setPhone(String phone);
-  Future<void> checkCode(String code);
-  Future<void> checkPassword(String password);
-  Stream<double> upload(String path, {String? caption});
-  Future<void> logOut();
-  void dispose();
+/// How Telegram delivered (or will deliver) a login code.
+enum AuthCodeKind {
+  telegramMessage,
+  sms,
+  smsWord,
+  smsPhrase,
+  call,
+  flashCall,
+  missedCall,
+  fragment,
+  firebase,
+  unknown,
 }
 
-class FakeTgClient implements TgClient {
-  final _controller = StreamController<AuthStep>.broadcast();
-  int _uploads = 0;
+class AuthCodeType {
+  final AuthCodeKind kind;
 
-  @override
-  Stream<AuthStep> get authSteps => _controller.stream;
+  /// Expected code length, 0 when unknown.
+  final int length;
 
-  void _emit(AuthStep step) {
-    if (!_controller.isClosed) _controller.add(step);
+  /// Extra detail for some kinds: the first letter or word of an SMS word or
+  /// phrase, the caller-number prefix of a missed call, or the Fragment URL.
+  final String hint;
+
+  const AuthCodeType(this.kind, {this.length = 0, this.hint = ''});
+
+  /// Whether the code is digits (as opposed to a word or phrase from an SMS).
+  bool get numeric =>
+      kind != AuthCodeKind.smsWord && kind != AuthCodeKind.smsPhrase;
+}
+
+class AuthCodeInfo {
+  final String phoneNumber;
+  final AuthCodeType type;
+
+  /// How a resent code would arrive; null when it can't be resent.
+  final AuthCodeType? nextType;
+
+  /// Seconds before [nextType] may be requested.
+  final int timeoutSeconds;
+
+  const AuthCodeInfo({
+    required this.phoneNumber,
+    required this.type,
+    this.nextType,
+    this.timeoutSeconds = 0,
+  });
+}
+
+/// Where the login stands, mirroring TDLib's `AuthorizationState`.
+sealed class TgAuthState {
+  const TgAuthState();
+}
+
+/// TDLib is starting, opening its database or reconnecting after a logout.
+final class AuthStarting extends TgAuthState {
+  const AuthStarting();
+}
+
+final class AuthWaitPhone extends TgAuthState {
+  const AuthWaitPhone();
+}
+
+final class AuthWaitCode extends TgAuthState {
+  final AuthCodeInfo info;
+  const AuthWaitCode(this.info);
+}
+
+/// The account has two-step verification (a cloud password).
+final class AuthWaitPassword extends TgAuthState {
+  final String hint;
+  final bool hasRecoveryEmail;
+  final String recoveryEmailPattern;
+
+  const AuthWaitPassword({
+    this.hint = '',
+    this.hasRecoveryEmail = false,
+    this.recoveryEmailPattern = '',
+  });
+}
+
+/// Telegram requires a login email address for this account.
+final class AuthWaitEmail extends TgAuthState {
+  const AuthWaitEmail();
+}
+
+/// A code was sent to the login email address.
+final class AuthWaitEmailCode extends TgAuthState {
+  final String emailPattern;
+  final int length;
+
+  const AuthWaitEmailCode({this.emailPattern = '', this.length = 0});
+}
+
+enum AuthUnsupportedReason {
+  /// The number has no Telegram account yet.
+  registration,
+
+  /// Telegram requires buying Premium before this number can log in.
+  premiumPurchase,
+
+  /// Telegram expects a QR-code confirmation from another device.
+  otherDevice,
+}
+
+/// A login step SannDrive doesn't handle; the user can enter another number.
+final class AuthUnsupported extends TgAuthState {
+  final AuthUnsupportedReason reason;
+  const AuthUnsupported(this.reason);
+}
+
+final class AuthReady extends TgAuthState {
+  const AuthReady();
+}
+
+final class AuthLoggingOut extends TgAuthState {
+  const AuthLoggingOut();
+}
+
+/// TDLib could not be started (for example the system keychain refused to
+/// hand out the database key). [TgClient.start] can be retried.
+final class AuthFailed extends TgAuthState {
+  final String message;
+  const AuthFailed(this.message);
+}
+
+class TgUser {
+  final int id;
+  final String firstName;
+  final String lastName;
+  final String phoneNumber;
+  final bool isPremium;
+
+  const TgUser({
+    required this.id,
+    this.firstName = '',
+    this.lastName = '',
+    this.phoneNumber = '',
+    this.isPremium = false,
+  });
+
+  String get displayName {
+    final name = '$firstName $lastName'.trim();
+    return name.isEmpty ? 'Telegram user' : name;
   }
 
-  @override
-  Future<void> initialize() async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    _emit(AuthStep.waitPhone);
+  String get initial {
+    final name = displayName.trim();
+    return name.isEmpty
+        ? '?'
+        : String.fromCharCode(name.runes.first).toUpperCase();
   }
 
-  @override
-  Future<void> setPhone(String phone) async {
-    await Future<void>.delayed(const Duration(milliseconds: 600));
-    _emit(AuthStep.waitCode);
+  /// The phone number with a leading plus, as Telegram stores it without one.
+  String get formattedPhone {
+    if (phoneNumber.isEmpty) return '';
+    return phoneNumber.startsWith('+') ? phoneNumber : '+$phoneNumber';
   }
+}
 
-  @override
-  Future<void> checkCode(String code) async {
-    await Future<void>.delayed(const Duration(milliseconds: 600));
-    _emit(code.trim() == '22222' ? AuthStep.waitPassword : AuthStep.ready);
-  }
+/// Everything SannDrive needs from a Telegram account.
+abstract interface class TgClient {
+  TgAuthState get authState;
 
-  @override
-  Future<void> checkPassword(String password) async {
-    await Future<void>.delayed(const Duration(milliseconds: 600));
-    _emit(AuthStep.ready);
-  }
+  /// Emits every change of [authState].
+  Stream<TgAuthState> get authStates;
 
-  @override
-  Stream<double> upload(String path, {String? caption}) async* {
-    final n = ++_uploads;
-    var size = 0;
-    try {
-      size = File(path).lengthSync();
-    } catch (_) {}
-    final totalMs = (2000 + size ~/ 700000).clamp(2000, 4000);
-    const steps = 30;
-    for (var i = 1; i <= steps; i++) {
-      await Future<void>.delayed(Duration(milliseconds: totalMs ~/ steps));
-      if (n % 4 == 0 && i == steps ~/ 2) {
-        throw const FloodWaitException(15);
-      }
-      yield i / steps;
-    }
-  }
+  /// Starts TDLib (idempotent). After [AuthFailed] it tries again.
+  Future<void> start();
 
-  @override
-  Future<void> logOut() async {
-    _emit(AuthStep.loggingOut);
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    _emit(AuthStep.waitPhone);
-  }
+  Future<void> setPhoneNumber(String phoneNumber);
+  Future<void> resendCode();
+  Future<void> checkCode(String code);
+  Future<void> checkPassword(String password);
+  Future<void> setEmailAddress(String email);
+  Future<void> checkEmailCode(String code);
 
-  @override
-  void dispose() => _controller.close();
+  /// Logs out; TDLib wipes its local data and the client returns to
+  /// [AuthWaitPhone].
+  Future<void> logOut();
+
+  Future<TgUser> getMe();
+
+  Stream<double> upload(String path, {String? caption});
+
+  Future<List<DriveItem>> fetchDriveItems();
+
+  void dispose();
 }

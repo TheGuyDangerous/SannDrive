@@ -40,7 +40,7 @@ class EmptyState extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                     height: 1.5,
-                    color: scheme.onSurface.withOpacity(0.65))),
+                    color: scheme.onSurface.withValues(alpha: 0.65))),
             if (action != null) ...[
               const SizedBox(height: AppSpace.hero),
               action!,
@@ -62,7 +62,7 @@ class ShimmerTiles extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Shimmer.fromColors(
       baseColor: scheme.surfaceContainerHighest,
-      highlightColor: scheme.surfaceContainerHighest.withOpacity(0.4),
+      highlightColor: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
       child: Column(
         children: [
           for (var i = 0; i < count; i++)

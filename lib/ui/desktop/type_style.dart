@@ -58,8 +58,8 @@ Color driveItemColor(BuildContext context, DriveItem item) {
 }
 
 Color driveItemChipColor(BuildContext context, DriveItem item) => item.isFolder
-    ? Theme.of(context).colorScheme.primary.withOpacity(0.20)
-    : driveItemColor(context, item).withOpacity(0.12);
+    ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.20)
+    : driveItemColor(context, item).withValues(alpha: 0.12);
 
 class TypeIconChip extends StatelessWidget {
   const TypeIconChip({super.key, required this.item, this.size = 32});

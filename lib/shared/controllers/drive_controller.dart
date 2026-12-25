@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/drive_item.dart';
 import '../services/index/drive_index.dart';
-import 'setup_controller.dart';
 
 enum DriveSortField { name, size, modified }
 
@@ -86,26 +85,24 @@ final driveIndexProvider = Provider<DriveIndex>((ref) {
   return index;
 });
 
+/// File counts and sizes from the drive index, refreshed with the drive.
+final storageStatsProvider = FutureProvider<StorageStats>((ref) {
+  ref.watch(driveControllerProvider);
+  return ref.watch(driveIndexProvider).stats();
+});
+
 final driveControllerProvider =
     StateNotifierProvider<DriveController, DriveState>((ref) {
-  final real = ref.watch(
-      setupControllerProvider.select((s) => s.mode == EngineMode.real));
-  return DriveController(ref.watch(driveIndexProvider), seed: !real);
+  return DriveController(ref.watch(driveIndexProvider));
 });
 
 class DriveController extends StateNotifier<DriveState> {
-  DriveController(this._index, {bool seed = true})
-      : super(const DriveState()) {
-    _init(seed);
+  DriveController(this._index) : super(const DriveState()) {
+    _refresh();
   }
 
   final DriveIndex _index;
   int _seq = 0;
-
-  Future<void> _init(bool seed) async {
-    if (seed) await _index.seedIfEmpty();
-    await _refresh();
-  }
 
   Future<void> _refresh() async {
     final items = await _index.children(state.folderId);

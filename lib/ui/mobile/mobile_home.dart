@@ -5,11 +5,13 @@ import 'package:iconsax/iconsax.dart';
 
 import '../../shared/controllers/auth_controller.dart';
 import '../../shared/controllers/drive_controller.dart';
+import '../../shared/controllers/setup_controller.dart';
 import '../../shared/core/env.dart';
 import '../../shared/core/format.dart';
 import '../../shared/models/drive_item.dart';
 import '../../shared/services/upload/upload_queue.dart';
 import '../../theme/app_theme.dart';
+import '../common/app_credentials_dialog.dart';
 import '../common/brand_mark.dart';
 import '../common/empty_state.dart';
 import '../common/section_card.dart';
@@ -398,12 +400,27 @@ class _SettingsTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final phone = ref.watch(authControllerProvider).phone;
+    final user = ref.watch(authControllerProvider).user;
+    final setup = ref.watch(setupControllerProvider);
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return _TabScaffold(
       title: 'Settings',
       child: ListView(
         padding: const EdgeInsets.only(bottom: AppSpace.section),
         children: [
+          SectionCard(
+            icon: Iconsax.user,
+            title: 'Account',
+            padding: const EdgeInsets.only(bottom: AppSpace.half),
+            child: IconBadgeRow(
+              icon: Iconsax.profile_circle,
+              title: user?.displayName ?? 'Telegram account',
+              subtitle: user == null
+                  ? 'Signed in with Telegram'
+                  : '${user.formattedPhone}${user.isPremium ? ' · Premium' : ''}',
+            ),
+          ),
+          const SizedBox(height: AppSpace.base),
           const SectionCard(
             icon: Iconsax.info_circle,
             title: 'About',
@@ -411,7 +428,7 @@ class _SettingsTab extends ConsumerWidget {
             child: IconBadgeRow(
               icon: Iconsax.cloud,
               title: Env.appName,
-              subtitle: 'Version 1.0.0 · ${Env.tagline}',
+              subtitle: 'Version ${Env.appVersion} · ${Env.tagline}',
             ),
           ),
           const SizedBox(height: AppSpace.base),
@@ -424,9 +441,7 @@ class _SettingsTab extends ConsumerWidget {
               title: 'Storage & limits',
               subtitle:
                   'Up to 2 GB per file · how SannDrive keeps your account safe',
-              trailing: Icon(Icons.chevron_right,
-                  size: 20,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant),
+              trailing: Icon(Icons.chevron_right, size: 20, color: muted),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                     builder: (_) => const MobileStoragePage()),
@@ -435,11 +450,24 @@ class _SettingsTab extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpace.base),
           SectionCard(
+            icon: Iconsax.code,
+            title: 'Advanced',
+            padding: const EdgeInsets.only(bottom: AppSpace.half),
+            child: IconBadgeRow(
+              icon: Iconsax.key,
+              title: 'App credentials',
+              subtitle: describeCredentialsSource(setup),
+              trailing: Icon(Icons.chevron_right, size: 20, color: muted),
+              onTap: () => showAppCredentialsDialog(context, signedIn: true),
+            ),
+          ),
+          const SizedBox(height: AppSpace.base),
+          SectionCard(
             padding: const EdgeInsets.symmetric(vertical: AppSpace.half),
             child: IconBadgeRow(
               icon: Iconsax.logout,
               title: 'Sign out',
-              subtitle: phone,
+              subtitle: user?.formattedPhone,
               onTap: () => ref.read(authControllerProvider.notifier).logOut(),
             ),
           ),

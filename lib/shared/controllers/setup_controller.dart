@@ -1,93 +1,112 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/telegram/credentials.dart';
-import '../services/telegram/tdlib_ffi.dart';
+import '../services/telegram/td_transport.dart';
+import '../services/telegram/td_transport_loader.dart';
 
-enum EngineMode { loading, onboarding, demo, real }
+enum SetupStage {
+  loading,
 
-const engineUnavailableNotice =
-    'Telegram engine not bundled in this build yet — running in demo mode';
+  /// Neither the build nor the user supplied api_id / api_hash.
+  noCredentials,
+
+  /// The TDLib native library isn't bundled in this build.
+  engineUnavailable,
+
+  ready,
+}
 
 class SetupState {
-  final EngineMode mode;
+  final SetupStage stage;
   final TgCredentials? credentials;
-  final String? notice;
+  final CredentialsSource? source;
+
+  /// Whether the build itself carries credentials (the custom override can
+  /// then be removed to fall back to them).
+  final bool hasBuiltIn;
 
   const SetupState({
-    this.mode = EngineMode.loading,
+    this.stage = SetupStage.loading,
     this.credentials,
-    this.notice,
+    this.source,
+    this.hasBuiltIn = false,
   });
-
-  SetupState copyWith({
-    EngineMode? mode,
-    TgCredentials? credentials,
-    String? notice,
-    bool clearNotice = false,
-  }) {
-    return SetupState(
-      mode: mode ?? this.mode,
-      credentials: credentials ?? this.credentials,
-      notice: clearNotice ? null : (notice ?? this.notice),
-    );
-  }
 }
+
+/// The process-wide TDLib transport; null when TDLib isn't available.
+final tdTransportProvider = Provider<TdTransport?>((ref) => openTdTransport());
 
 final credentialsStoreProvider =
     Provider<CredentialsStore>((ref) => CredentialsStore());
 
+/// Credentials compiled into this build (overridden in tests).
+final builtInCredentialsProvider =
+    Provider<TgCredentials?>((ref) => builtInCredentials());
+
 final setupControllerProvider =
     StateNotifierProvider<SetupController, SetupState>((ref) {
-  return SetupController(ref.watch(credentialsStoreProvider));
+  return SetupController(
+    ref.watch(credentialsStoreProvider),
+    builtIn: ref.watch(builtInCredentialsProvider),
+    engineAvailable: ref.watch(tdTransportProvider) != null,
+  );
 });
 
+/// Decides whether the app can talk to Telegram at all, and with which
+/// application credentials.
 class SetupController extends StateNotifier<SetupState> {
-  SetupController(this._store, {bool Function()? engineAvailable})
-      : _engineAvailable = engineAvailable ?? (() => TdLib.isAvailable),
-        super(const SetupState()) {
+  SetupController(
+    this._store, {
+    TgCredentials? builtIn,
+    bool engineAvailable = true,
+  })  : _builtIn = builtIn,
+        _engineAvailable = engineAvailable,
+        super(SetupState(hasBuiltIn: builtIn != null)) {
     _load();
   }
 
   final CredentialsStore _store;
-  final bool Function() _engineAvailable;
+  final TgCredentials? _builtIn;
+  final bool _engineAvailable;
 
   Future<void> _load() async {
-    final creds = await _store.load();
+    final custom = await _store.load();
     if (!mounted) return;
+    _apply(custom);
+  }
+
+  void _apply(TgCredentials? custom) {
+    final creds = custom ?? _builtIn;
+    final source = custom != null
+        ? CredentialsSource.custom
+        : (_builtIn != null ? CredentialsSource.builtIn : null);
+    final SetupStage stage;
     if (creds == null) {
-      state = state.copyWith(mode: EngineMode.onboarding);
+      stage = SetupStage.noCredentials;
+    } else if (!_engineAvailable) {
+      stage = SetupStage.engineUnavailable;
     } else {
-      _activate(creds);
+      stage = SetupStage.ready;
     }
+    state = SetupState(
+      stage: stage,
+      credentials: creds,
+      source: source,
+      hasBuiltIn: _builtIn != null,
+    );
   }
 
-  void _activate(TgCredentials creds) {
-    if (_engineAvailable()) {
-      state = state.copyWith(mode: EngineMode.real, credentials: creds);
-    } else {
-      state = state.copyWith(
-        mode: EngineMode.demo,
-        credentials: creds,
-        notice: engineUnavailableNotice,
-      );
-    }
-  }
-
-  Future<void> saveCredentials(TgCredentials creds) async {
+  /// Uses the developer's own api_id / api_hash instead of the built-in ones.
+  Future<void> saveCustomCredentials(TgCredentials creds) async {
     await _store.save(creds);
     if (!mounted) return;
-    _activate(creds);
+    _apply(creds);
   }
 
-  void useDemo() {
-    state = state.copyWith(mode: EngineMode.demo);
-  }
-
-  void noteEngineUnavailable() {
-    if (state.mode == EngineMode.demo) return;
-    state = state.copyWith(
-      mode: EngineMode.demo,
-      notice: engineUnavailableNotice,
-    );
+  /// Drops the custom override and goes back to the built-in credentials.
+  Future<void> clearCustomCredentials() async {
+    await _store.clear();
+    if (!mounted) return;
+    _apply(null);
   }
 }
