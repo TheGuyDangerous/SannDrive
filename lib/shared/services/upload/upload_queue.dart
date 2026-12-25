@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../controllers/auth_controller.dart';
 import '../../controllers/drive_controller.dart';
+import '../../models/drive_item.dart';
 import '../../models/upload_item.dart';
 import '../telegram/tg_client.dart';
 
@@ -12,14 +13,20 @@ final uploadQueueProvider =
     StateNotifierProvider<UploadQueue, List<UploadTask>>((ref) {
   return UploadQueue(
     ref.watch(tgClientProvider),
-    onCompleted: (task) =>
-        ref.read(driveControllerProvider.notifier).addUploaded(
-              name: task.name,
-              sizeBytes: task.sizeBytes,
-              parentId: task.parentId,
-            ),
+    onCompleted: (task, file) =>
+        ref.read(driveControllerProvider.notifier).addUploaded(file),
   );
 });
+
+/// A file to upload and the drive folder it goes into.
+class UploadRequest {
+  final String path;
+  final String? folderId;
+  const UploadRequest(this.path, {this.folderId});
+}
+
+/// Telegram's per-file limit with Premium (2 GB without).
+const maxUploadBytes = 4000 * 1024 * 1024;
 
 class _Canceled {
   const _Canceled();
@@ -38,7 +45,7 @@ class UploadQueue extends StateNotifier<List<UploadTask>> {
     this._client, {
     this.minStartGap = const Duration(milliseconds: 1200),
     int Function(String path)? sizeOf,
-    void Function(UploadTask task)? onCompleted,
+    void Function(UploadTask task, SavedFile file)? onCompleted,
   })  : _sizeOf = sizeOf ?? _fileSize,
         _onCompleted = onCompleted,
         super(const []);
@@ -46,14 +53,14 @@ class UploadQueue extends StateNotifier<List<UploadTask>> {
   final TgClient _client;
   final Duration minStartGap;
   final int Function(String path) _sizeOf;
-  final void Function(UploadTask task)? _onCompleted;
+  final void Function(UploadTask task, SavedFile file)? _onCompleted;
 
   int _seq = 0;
   bool _pumping = false;
   DateTime? _lastStart;
   DateTime? _cooldownUntil;
   String? _activeId;
-  StreamSubscription<double>? _activeSub;
+  StreamSubscription<UploadEvent>? _activeSub;
   Completer<Object?>? _activeDone;
 
   List<UploadTask> get tasks => state;
@@ -71,20 +78,40 @@ class UploadQueue extends StateNotifier<List<UploadTask>> {
     return left.isNegative ? Duration.zero : left;
   }
 
-  void addFiles(List<String> paths, {String? parentId}) {
-    if (paths.isEmpty) return;
+  /// Queues files for the drive folder [parentId] (null = My Drive).
+  void addFiles(List<String> paths, {String? parentId}) =>
+      add([for (final p in paths) UploadRequest(p, folderId: parentId)]);
+
+  void add(List<UploadRequest> requests) {
+    if (requests.isEmpty) return;
     state = [
       ...state,
-      for (final p in paths)
-        UploadTask(
-          id: 'up-${++_seq}',
-          name: p.split(RegExp(r'[\\/]')).last,
-          path: p,
-          sizeBytes: _sizeOf(p),
-          parentId: parentId,
-        ),
+      for (final r in requests) _task(r),
     ];
     _pump();
+  }
+
+  UploadTask _task(UploadRequest r) {
+    final size = _sizeOf(r.path);
+    final task = UploadTask(
+      id: 'up-${++_seq}',
+      name: r.path.split(RegExp(r'[\\/]')).last,
+      path: r.path,
+      sizeBytes: size,
+      parentId: r.folderId,
+    );
+    // Telegram rejects these outright; say why instead of trying.
+    if (size == 0) {
+      return task.copyWith(
+          status: UploadStatus.failed,
+          error: 'Telegram can\'t store empty files.');
+    }
+    if (size > maxUploadBytes) {
+      return task.copyWith(
+          status: UploadStatus.failed,
+          error: 'Telegram\'s limit is 2 GB per file (4 GB with Premium).');
+    }
+    return task;
   }
 
   void cancel(String id) {
@@ -103,7 +130,10 @@ class UploadQueue extends StateNotifier<List<UploadTask>> {
 
   void retry(String id) {
     _update(id, (t) {
-      if (t.status == UploadStatus.failed || t.status == UploadStatus.canceled) {
+      if (t.status == UploadStatus.failed ||
+          t.status == UploadStatus.canceled) {
+        final size = _sizeOf(t.path);
+        if (size == 0 || size > maxUploadBytes) return t;
         return t.copyWith(
             status: UploadStatus.queued, sentBytes: 0, clearError: true);
       }
@@ -115,7 +145,8 @@ class UploadQueue extends StateNotifier<List<UploadTask>> {
   void clearCompleted() {
     state = [
       for (final t in state)
-        if (t.status != UploadStatus.done && t.status != UploadStatus.canceled) t
+        if (t.status != UploadStatus.done && t.status != UploadStatus.canceled)
+          t
     ];
   }
 
@@ -177,11 +208,18 @@ class UploadQueue extends StateNotifier<List<UploadTask>> {
     _update(task.id, (t) => t.copyWith(status: UploadStatus.uploading));
     final done = Completer<Object?>();
     _activeDone = done;
-    _activeSub = _client.upload(task.path).listen(
-      (p) {
-        final v = p < 0 ? 0.0 : (p > 1 ? 1.0 : p);
-        _update(
-            task.id, (t) => t.copyWith(sentBytes: (v * t.sizeBytes).round()));
+    SavedFile? uploaded;
+    final caption = uploadCaption(task.name, folderPathOf(task.parentId));
+    _activeSub = _client.uploadFile(task.path, caption: caption).listen(
+      (event) {
+        switch (event) {
+          case UploadProgress():
+            final v = event.fraction;
+            _update(task.id,
+                (t) => t.copyWith(sentBytes: (v * t.sizeBytes).round()));
+          case UploadDone(:final file):
+            uploaded = file;
+        }
       },
       onError: (Object e) {
         if (!done.isCompleted) done.complete(e);
@@ -197,15 +235,24 @@ class UploadQueue extends StateNotifier<List<UploadTask>> {
     _activeDone = null;
     _activeId = null;
     if (!mounted) return;
-    if (result == null) {
+    final file = uploaded;
+    if (result == null && file != null) {
       _update(task.id,
           (t) => t.copyWith(status: UploadStatus.done, sentBytes: t.sizeBytes));
       for (final t in state) {
         if (t.id == task.id && t.status == UploadStatus.done) {
-          _onCompleted?.call(t);
+          _onCompleted?.call(t, file);
           break;
         }
       }
+    } else if (result == null) {
+      _update(
+        task.id,
+        (t) => t.copyWith(
+          status: UploadStatus.failed,
+          error: 'Telegram didn\'t confirm this upload. Try again.',
+        ),
+      );
     } else if (result is _Canceled) {
       _update(task.id, (t) => t.copyWith(status: UploadStatus.canceled));
     } else if (result is FloodWaitException) {
@@ -223,7 +270,8 @@ class UploadQueue extends StateNotifier<List<UploadTask>> {
         task.id,
         (t) => t.copyWith(
           status: UploadStatus.failed,
-          error: 'Couldn\'t upload this file. Check your connection and try again.',
+          error:
+              'Couldn\'t upload this file. Check your connection and try again.',
         ),
       );
     }
