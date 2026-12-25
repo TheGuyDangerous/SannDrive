@@ -7,6 +7,7 @@ import '../services/telegram/tdlib_client.dart';
 import '../services/telegram/tdlib_environment.dart';
 import '../services/telegram/tg_client.dart';
 import '../services/telegram/tg_errors.dart';
+import '../services/download/downloads.dart';
 import '../services/upload/upload_queue.dart';
 import 'drive_controller.dart';
 import 'setup_controller.dart';
@@ -36,17 +37,12 @@ final authControllerProvider =
     StateNotifierProvider<AuthController, AuthViewState>((ref) {
   return AuthController(
     ref.watch(tgClientProvider),
-    onSignedIn: (client) async {
-      try {
-        final items = await client.fetchDriveItems();
-        await ref.read(driveControllerProvider.notifier).importRemote(items);
-      } catch (_) {}
-    },
     onSignedOut: () async {
       // The next account must not see this one's files or uploads.
       await ref.read(driveIndexProvider).clear();
       ref.invalidate(driveControllerProvider);
       ref.invalidate(uploadQueueProvider);
+      ref.invalidate(downloadsProvider);
     },
     clock: ref.watch(clockProvider),
   );

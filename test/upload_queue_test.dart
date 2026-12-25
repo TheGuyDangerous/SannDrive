@@ -21,13 +21,17 @@ class StubClient extends FakeTgClient {
   int maxConcurrent = 0;
   bool _flooded = false;
   final _failed = <String>{};
+  final captions = <String>[];
+  int _ids = 100;
 
   @override
-  Stream<double> upload(String path, {String? caption}) async* {
+  Stream<UploadEvent> uploadFile(String path,
+      {required String caption}) async* {
     concurrent++;
     if (concurrent > maxConcurrent) maxConcurrent = concurrent;
     startsMs.add(_watch.elapsedMilliseconds);
     startPaths.add(path);
+    captions.add(caption);
     try {
       for (var i = 1; i <= 4; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -38,8 +42,16 @@ class StubClient extends FakeTgClient {
         if (i == 2 && failOncePaths.contains(path) && _failed.add(path)) {
           throw StateError('boom');
         }
-        yield i / 4;
+        yield UploadProgress(i * 250, 1000);
       }
+      yield UploadDone(SavedFile(
+        messageId: _ids++,
+        fileId: 1,
+        fileName: path,
+        size: 1000,
+        date: DateTime(2027),
+        caption: caption,
+      ));
     } finally {
       concurrent--;
     }
@@ -143,6 +155,48 @@ void main() {
 
     queue.clearCompleted();
     expect(queue.tasks, isEmpty);
+    queue.dispose();
+  });
+
+  test('uploads carry their folder in the caption and report the file',
+      () async {
+    final client = StubClient();
+    final done = <SavedFile>[];
+    final queue = UploadQueue(
+      client,
+      minStartGap: const Duration(milliseconds: 10),
+      sizeOf: (_) => 1000,
+      onCompleted: (_, file) => done.add(file),
+    );
+    queue.add(const [
+      UploadRequest('/home/me/a.pdf', folderId: 'dir:Work/Q1'),
+      UploadRequest('/home/me/b.txt'),
+    ]);
+    await waitUntil(() => done.length == 2);
+    expect(client.captions, [
+      '#sanndrive a.pdf\n📁 Work/Q1',
+      '#sanndrive b.txt',
+    ]);
+    expect(done.map((f) => f.messageId), [100, 101]);
+    queue.dispose();
+  });
+
+  test('empty and oversized files fail up front with a reason', () async {
+    final client = StubClient();
+    final queue = UploadQueue(
+      client,
+      minStartGap: Duration.zero,
+      sizeOf: (path) => path == 'empty.txt' ? 0 : 5 * 1024 * 1024 * 1024,
+    );
+    queue.addFiles(['empty.txt', 'huge.iso']);
+    expect(queue.tasks.map((t) => t.status),
+        [UploadStatus.failed, UploadStatus.failed]);
+    expect(queue.tasks[0].error, contains('empty'));
+    expect(queue.tasks[1].error, contains('2 GB'));
+    queue.retry(queue.tasks[0].id);
+    expect(queue.tasks[0].status, UploadStatus.failed);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(client.startPaths, isEmpty);
     queue.dispose();
   });
 }
