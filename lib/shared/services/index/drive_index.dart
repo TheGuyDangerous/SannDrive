@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
@@ -68,6 +69,9 @@ CREATE TABLE items(
   Future<sqflite.Database> _open() async {
     final factory = _factory ?? sqflite.databaseFactory;
     var path = _dbPath;
+    // The browser has no app directory; sqflite's web factory keeps the
+    // database in IndexedDB under this name.
+    if (path == null && kIsWeb) path = 'drive_index.db';
     if (path == null) {
       final dir = await getApplicationSupportDirectory();
       path = p.join(dir.path, 'drive_index.db');

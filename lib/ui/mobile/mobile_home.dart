@@ -8,6 +8,7 @@ import '../../shared/controllers/drive_controller.dart';
 import '../../shared/controllers/setup_controller.dart';
 import '../../shared/core/env.dart';
 import '../../shared/models/drive_item.dart';
+import '../../shared/services/upload/picked_files.dart';
 import '../../shared/services/upload/upload_queue.dart';
 import '../../theme/app_theme.dart';
 import '../common/app_credentials_dialog.dart';
@@ -112,12 +113,7 @@ class _DriveTabState extends ConsumerState<_DriveTab> {
   Future<void> _pickAndUpload() async {
     setState(() => _pickError = null);
     try {
-      final result = await FilePicker.platform.pickFiles(allowMultiple: true);
-      if (result == null) return;
-      final paths = [
-        for (final f in result.files)
-          if (f.path != null) f.path!
-      ];
+      final paths = await pickUploadPaths();
       if (paths.isEmpty) return;
       ref.read(uploadQueueProvider.notifier).addFiles(paths,
           parentId: ref.read(driveControllerProvider).folderId);

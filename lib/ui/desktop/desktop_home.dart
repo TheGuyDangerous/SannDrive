@@ -13,6 +13,7 @@ import '../../shared/controllers/auth_controller.dart';
 import '../../shared/controllers/drive_controller.dart';
 import '../../shared/models/drive_item.dart';
 import '../../shared/services/download/downloads.dart';
+import '../../shared/services/upload/picked_files.dart';
 import '../../shared/services/upload/upload_queue.dart';
 import '../../theme/desktop_theme.dart';
 import '../common/drive_actions.dart';
@@ -160,12 +161,7 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
       });
 
   Future<void> _pickAndUpload() async {
-    final result = await FilePicker.platform.pickFiles(allowMultiple: true);
-    if (result == null) return;
-    final paths = [
-      for (final f in result.files)
-        if (f.path != null) f.path!
-    ];
+    final paths = await pickUploadPaths();
     if (paths.isEmpty) return;
     ref.read(uploadQueueProvider.notifier).addFiles(paths,
         parentId: ref.read(driveControllerProvider).folderId);
@@ -376,11 +372,14 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
         child: DropTarget(
           onDragEntered: (_) => setState(() => _dragging = true),
           onDragExited: (_) => setState(() => _dragging = false),
-          onDragDone: (detail) {
+          onDragDone: (detail) async {
             setState(() => _dragging = false);
-            ref.read(uploadQueueProvider.notifier).addFiles(
-                [for (final f in detail.files) f.path],
-                parentId: ref.read(driveControllerProvider).folderId);
+            final parentId = ref.read(driveControllerProvider).folderId;
+            final paths = await droppedUploadPaths(detail);
+            if (!mounted || paths.isEmpty) return;
+            ref
+                .read(uploadQueueProvider.notifier)
+                .addFiles(paths, parentId: parentId);
           },
           child: Stack(
             children: [
