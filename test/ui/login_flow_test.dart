@@ -5,11 +5,8 @@ import 'package:sanndrive/ui/desktop/desktop_login.dart';
 import 'package:sanndrive/ui/mobile/mobile_home.dart';
 import 'package:sanndrive/ui/mobile/mobile_login.dart';
 
-import 'package:sanndrive/shared/models/drive_item.dart';
-
 import '../support/app_harness.dart';
 import '../support/fake_tdlib.dart';
-import '../support/memory_drive_index.dart';
 
 const layouts = TargetPlatformVariant(
     <TargetPlatform>{TargetPlatform.android, TargetPlatform.macOS});
@@ -107,15 +104,10 @@ void main() {
   });
 
   testWidgets('signing out forgets the local drive index', (tester) async {
-    final index = MemoryDriveIndex([
-      DriveItem(
-          id: 'tg-1',
-          name: 'passport.pdf',
-          ext: 'pdf',
-          tgMessageId: 1,
-          modified: DateTime(2026, 12, 1)),
-    ]);
     final td = FakeTdlib(loggedIn: true);
+    td.addSaved(td.fileMessage(
+        fileName: 'passport.pdf', caption: '#sanndrive passport.pdf'));
+    final index = testIndex();
     await pumpApp(tester, tdlib: td, index: index);
     expect(find.text('passport.pdf'), findsOneWidget);
 
@@ -126,6 +118,6 @@ void main() {
 
     expect(td.sent('logOut'), hasLength(1));
     expect(find.text('Sign in with Telegram'), findsOneWidget);
-    expect(index.items, isEmpty);
+    expect(await index.children(null), isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

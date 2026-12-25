@@ -9,11 +9,21 @@ import 'package:sanndrive/shared/core/clock.dart';
 import 'package:sanndrive/shared/services/telegram/credentials.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:sanndrive/shared/services/index/drive_index.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
 import 'fake_tdlib.dart';
-import 'memory_drive_index.dart';
 
 const testCredentials =
     TgCredentials(apiId: 4242, apiHash: '0123456789abcdef0123456789abcdef');
+
+/// A real drive index in memory. The FFI factory without an isolate keeps
+/// SQLite inside the fake-async zone of testWidgets.
+DriveIndex testIndex() {
+  sqfliteFfiInit();
+  return DriveIndex(
+      factory: databaseFactoryFfiNoIsolate, dbPath: inMemoryDatabasePath);
+}
 
 /// Pumps the whole app over a [FakeTdlib], with an in-memory drive index.
 Future<void> pumpApp(
@@ -21,7 +31,7 @@ Future<void> pumpApp(
   FakeTdlib? tdlib,
   TgCredentials? builtIn = testCredentials,
   bool engineAvailable = true,
-  MemoryDriveIndex? index,
+  DriveIndex? index,
   Map<String, Object> prefs = const {},
   DateTime Function()? clock,
 }) async {
@@ -36,7 +46,7 @@ Future<void> pumpApp(
       tdTransportProvider.overrideWithValue(engineAvailable ? td : null),
       builtInCredentialsProvider.overrideWithValue(builtIn),
       tdlibEnvironmentProvider.overrideWithValue(FakeTdlibEnvironment()),
-      driveIndexProvider.overrideWithValue(index ?? MemoryDriveIndex()),
+      driveIndexProvider.overrideWithValue(index ?? testIndex()),
       if (clock != null) clockProvider.overrideWithValue(clock),
     ],
     child: const SannDriveApp(),

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -5,12 +7,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:iconsax/iconsax.dart';
+import 'package:path/path.dart' as p;
 
 import '../../shared/controllers/auth_controller.dart';
 import '../../shared/controllers/drive_controller.dart';
 import '../../shared/models/drive_item.dart';
+import '../../shared/services/download/downloads.dart';
 import '../../shared/services/upload/upload_queue.dart';
 import '../../theme/desktop_theme.dart';
+import '../common/drive_actions.dart';
 import 'desktop_settings.dart';
 import 'drop_overlay.dart';
 import 'storage_view.dart';
@@ -109,6 +114,10 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
   }
 
   void _open(DriveItem item) {
+    if (!item.isFolder) {
+      deliverFile(context, ref, item);
+      return;
+    }
     if (item.isFolder && _section == 0) {
       _drive.open(item.id);
       _searchCtrl.clear();
@@ -162,62 +171,79 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
         parentId: ref.read(driveControllerProvider).folderId);
   }
 
-  Future<String?> _promptName(String title, String confirm,
-      {String initial = ''}) async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => Theme(
-        data: _dark ? DesktopTheme.dark : DesktopTheme.light,
-        child: _NameDialog(title: title, confirm: confirm, initial: initial),
-      ),
-    );
-    final trimmed = name?.trim() ?? '';
-    return trimmed.isEmpty ? null : trimmed;
-  }
+  List<DriveItem> get _selectedItems =>
+      [for (final it in _visible) if (_selected.contains(it.id)) it];
 
   Future<void> _createFolder() async {
-    final name = await _promptName('New folder', 'Create');
-    if (name == null) return;
-    await _drive.createFolder(name);
+    final name = await promptText(context,
+        title: 'New folder', confirm: 'Create', validate: validateFolderName);
+    if (name == null || !mounted) return;
+    await runDriveAction(context, () => _drive.createFolder(name));
   }
 
   Future<void> _renameSelected() async {
-    if (_selected.length != 1) return;
-    DriveItem? item;
-    for (final it in _visible) {
-      if (it.id == _selected.first) {
-        item = it;
-        break;
-      }
-    }
-    if (item == null) return;
-    final name =
-        await _promptName('Rename', 'Rename', initial: item.name);
-    if (name == null || name == item.name) return;
-    await _drive.rename(item.id, name);
+    final items = _selectedItems;
+    if (items.length != 1) return;
+    final item = items.single;
+    final name = await promptText(context,
+        title: 'Rename',
+        confirm: 'Rename',
+        initial: item.name,
+        validate: item.isFolder
+            ? validateFolderName
+            : (v) => v.trim().isEmpty ? 'Enter a name.' : null);
+    if (name == null || name == item.name || !mounted) return;
+    await runDriveAction(context, () => _drive.rename(item, name));
+  }
+
+  Future<void> _moveSelected() async {
+    final items = _selectedItems;
+    if (items.isEmpty) return;
+    final target = await pickFolder(context, ref, exclude: items);
+    if (target == null || !mounted) return;
+    await runDriveAction(context, () => _drive.move(items, target.id));
+  }
+
+  Future<void> _tagSelected() async {
+    final items = _selectedItems;
+    if (items.length != 1 || items.single.isFolder) return;
+    final tags = await promptTags(context, items.single);
+    if (tags == null || !mounted) return;
+    await runDriveAction(context, () => _drive.setTags(items.single, tags));
   }
 
   Future<void> _deleteSelected() async {
-    final ids = [..._selected];
+    final items = _selectedItems;
+    if (!await confirmDelete(context, items) || !mounted) return;
     setState(() {
       _selected.clear();
       _anchor = null;
     });
-    for (final id in ids) {
-      await _drive.delete(id);
-    }
+    await runDriveAction(context, () => _drive.delete(items));
   }
 
   Future<void> _downloadSelected() async {
+    final files = [for (final it in _selectedItems) if (!it.isFolder) it];
+    if (files.isEmpty) return;
+    if (files.length == 1) {
+      await deliverFile(context, ref, files.single);
+      return;
+    }
     final dir = await FilePicker.platform
         .getDirectoryPath(dialogTitle: 'Choose where to save');
     if (dir == null || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-            'Downloads arrive once you\'re connected to Telegram — nothing was saved yet.'),
-      ),
-    );
+    final downloads = ref.read(downloadsProvider.notifier);
+    var saved = 0;
+    for (final f in files) {
+      try {
+        final local = await downloads.download(f);
+        await File(local).copy(p.join(dir, f.name));
+        saved++;
+      } catch (_) {}
+    }
+    if (mounted) {
+      showDriveMessage(context, 'Saved $saved of ${files.length} files.');
+    }
   }
 
   ColorScheme get _scheme =>
@@ -238,6 +264,10 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
 
   Future<void> _contextMenu(Offset pos) async {
     final scheme = _scheme;
+    final items = _selectedItems;
+    if (items.isEmpty) return;
+    final single = items.length == 1;
+    final files = items.any((i) => !i.isFolder);
     final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
     final action = await showMenu<String>(
       context: context,
@@ -250,20 +280,27 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
         side: BorderSide(color: scheme.outlineVariant),
       ),
       items: [
-        _menuItem('open', Iconsax.export_3, 'Open', scheme),
-        _menuItem('share', Iconsax.share, 'Share', scheme),
-        _menuItem('link', Iconsax.link_2, 'Copy Link', scheme),
-        _menuItem('rename', Iconsax.edit_2, 'Rename', scheme),
-        _menuItem('move', Iconsax.folder_open, 'Move', scheme),
-        _menuItem('download', Iconsax.document_download, 'Download', scheme),
+        if (single && items.single.isFolder)
+          _menuItem('open', Iconsax.export_3, 'Open', scheme),
+        if (files)
+          _menuItem('download', Iconsax.document_download, 'Download', scheme),
+        if (single) _menuItem('rename', Iconsax.edit_2, 'Rename', scheme),
+        _menuItem('move', Iconsax.folder_open, 'Move to…', scheme),
+        if (single && !items.single.isFolder)
+          _menuItem('tags', Iconsax.tag, 'Tags…', scheme),
         _menuItem('delete', Iconsax.trash, 'Delete', scheme),
       ],
     );
+    if (!mounted) return;
     switch (action) {
       case 'open':
         _openSelected();
       case 'rename':
         await _renameSelected();
+      case 'move':
+        await _moveSelected();
+      case 'tags':
+        await _tagSelected();
       case 'delete':
         await _deleteSelected();
       case 'download':
@@ -573,7 +610,18 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
               ),
             ),
           ],
+          if (_selected.isEmpty) _syncStatus(context),
           const Spacer(),
+          IconButton(
+            tooltip: 'Refresh from Telegram',
+            visualDensity: VisualDensity.compact,
+            onPressed: ref.watch(
+                    driveControllerProvider.select((d) => d.syncing))
+                ? null
+                : () => _drive.sync(),
+            icon: Icon(Iconsax.refresh, size: 18, color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(width: 4),
           MenuAnchor(
             style: _menuStyle(scheme),
             builder: (context, controller, _) => FilledButton.tonalIcon(
@@ -590,7 +638,8 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
             menuChildren: [
               _menuButton(scheme, Iconsax.document_upload, 'Upload files',
                   onPressed: _pickAndUpload),
-              _menuButton(scheme, Iconsax.folder_open, 'Upload folder'),
+              _menuButton(scheme, Iconsax.folder_open, 'Upload folder',
+                  onPressed: () => uploadFolder(context, ref)),
               _menuButton(scheme, Iconsax.folder_add, 'New folder',
                   onPressed: _createFolder),
             ],
@@ -652,6 +701,34 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
     );
   }
 
+  Widget _syncStatus(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final drive = ref.watch(driveControllerProvider);
+    final style = TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant);
+    final String? text = drive.activity ??
+        (drive.syncing ? 'Syncing with Telegram…' : null);
+    if (text != null) {
+      return Row(children: [
+        const SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2)),
+        const SizedBox(width: 10),
+        Text(text, style: style),
+      ]);
+    }
+    final error = drive.syncError;
+    if (error != null) {
+      return Row(children: [
+        Icon(Iconsax.warning_2, size: 16, color: scheme.error),
+        const SizedBox(width: 8),
+        Text(error, style: style.copyWith(color: scheme.error)),
+        TextButton(onPressed: _drive.sync, child: const Text('Retry')),
+      ]);
+    }
+    return const SizedBox.shrink();
+  }
+
   Widget _body(BuildContext context) {
     switch (_section) {
       case 2:
@@ -706,6 +783,8 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
             _selectAll,
         const SingleActivator(LogicalKeyboardKey.escape): _clearSelection,
         const SingleActivator(LogicalKeyboardKey.enter): _openSelected,
+        const SingleActivator(LogicalKeyboardKey.delete): _deleteSelected,
+        const SingleActivator(LogicalKeyboardKey.f2): _renameSelected,
         const SingleActivator(LogicalKeyboardKey.backspace): () {
           if (_section == 0 && !drive.searching) _goUp();
         },
@@ -732,71 +811,13 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
                     )
                   : _FileList(
                       items: items,
+                      downloads: ref.watch(downloadsProvider),
                       selected: _selected,
                       onTap: _tapItem,
                       onSecondary: _secondaryTap,
                     ),
         ),
       ),
-    );
-  }
-}
-
-class _NameDialog extends StatefulWidget {
-  const _NameDialog({
-    required this.title,
-    required this.confirm,
-    required this.initial,
-  });
-
-  final String title;
-  final String confirm;
-  final String initial;
-
-  @override
-  State<_NameDialog> createState() => _NameDialogState();
-}
-
-class _NameDialogState extends State<_NameDialog> {
-  late final TextEditingController _ctrl =
-      TextEditingController(text: widget.initial);
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return AlertDialog(
-      backgroundColor: scheme.surfaceContainer,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: scheme.outlineVariant),
-      ),
-      title: Text(widget.title,
-          style: GoogleFonts.rubik(fontSize: 17, fontWeight: FontWeight.w500)),
-      content: SizedBox(
-        width: 340,
-        child: TextField(
-          controller: _ctrl,
-          autofocus: true,
-          style: GoogleFonts.rubik(fontSize: 14),
-          onSubmitted: (v) => Navigator.of(context).pop(v),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_ctrl.text),
-          child: Text(widget.confirm),
-        ),
-      ],
     );
   }
 }
@@ -862,12 +883,14 @@ class _RailItem extends StatelessWidget {
 class _FileList extends StatelessWidget {
   const _FileList({
     required this.items,
+    required this.downloads,
     required this.selected,
     required this.onTap,
     required this.onSecondary,
   });
 
   final List<DriveItem> items;
+  final Map<String, DownloadTask> downloads;
   final Set<String> selected;
   final void Function(int, DriveItem) onTap;
   final void Function(Offset, int, DriveItem) onSecondary;
@@ -907,8 +930,16 @@ class _FileList extends StatelessWidget {
                       TypeIconChip(item: item, size: 32),
                       const SizedBox(width: 14),
                       Expanded(
-                        child: Text(
-                          item.name,
+                        child: Text.rich(
+                          TextSpan(children: [
+                            TextSpan(text: item.name),
+                            if (item.tags.isNotEmpty)
+                              TextSpan(
+                                text:
+                                    '   ${item.tags.map((t) => '#$t').join(' ')}',
+                                style: metaStyle,
+                              ),
+                          ]),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -919,6 +950,21 @@ class _FileList extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (downloads[item.id]?.status ==
+                          DownloadStatus.running)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 16),
+                          child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              value: downloads[item.id]!.progress > 0
+                                  ? downloads[item.id]!.progress
+                                  : null,
+                            ),
+                          ),
+                        ),
                       SizedBox(
                         width: 110,
                         child: Text(
