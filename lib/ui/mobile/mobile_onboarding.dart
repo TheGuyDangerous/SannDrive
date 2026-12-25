@@ -83,7 +83,7 @@ class _MobileOnboardingState extends ConsumerState<MobileOnboarding> {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                             height: 1.5,
-                            color: scheme.onSurface.withOpacity(0.65)),
+                            color: scheme.onSurface.withValues(alpha: 0.65)),
                       ),
                       const SizedBox(height: AppSpace.hero),
                       TextField(
