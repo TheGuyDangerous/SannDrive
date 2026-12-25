@@ -1,18 +1,21 @@
 name: tdweb
 
 # Builds TDLib for the browser (tdweb) from the sources pinned in
-# tool/tdweb/tdweb.lock. The result is uploaded as an artifact; its files are
-# what web/tdweb/ vendors. Run it when bumping the lock.
+# tool/tdweb/tdweb.lock and uploads it as the "tdweb" artifact. web/tdweb/
+# vendors that artifact; to bump TDLib, change the lock, let this run, and
+# copy the artifact into web/tdweb/.
 
 on:
   pull_request:
     paths:
       - tool/tdweb/**
+      - web/tdweb/**
       - .github/workflows/tdweb.yml
   push:
     branches: [main]
     paths:
       - tool/tdweb/**
+      - web/tdweb/**
       - .github/workflows/tdweb.yml
   workflow_dispatch:
 
@@ -24,6 +27,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  vendored:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check web/tdweb against its PROVENANCE hashes
+        run: tool/tdweb/verify.sh web/tdweb
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 300
@@ -47,6 +59,15 @@ jobs:
           key: tdweb-wasm-${{ hashFiles('tool/tdweb/tdweb.lock') }}
       - name: Build tdweb
         run: tool/tdweb/build.sh
+      - name: Compare with the vendored copy
+        run: |
+          fresh="$(sed -n '/^SHA-256:$/,$p' build/tdweb/PROVENANCE.txt)"
+          vendored="$(sed -n '/^SHA-256:$/,$p' web/tdweb/PROVENANCE.txt 2>/dev/null || true)"
+          if [ "$fresh" = "$vendored" ]; then
+            echo "::notice::This build is identical to web/tdweb"
+          else
+            echo "::notice::This build differs from web/tdweb; copy the tdweb artifact there if the lock changed"
+          fi
       # Saved even when the wrapper step fails, so a retry skips the long
       # TDLib compile.
       - name: Save TDLib wasm
