@@ -1,0 +1,67 @@
+name: tdweb
+
+# Builds TDLib for the browser (tdweb) from the sources pinned in
+# tool/tdweb/tdweb.lock. The result is uploaded as an artifact; its files are
+# what web/tdweb/ vendors. Run it when bumping the lock.
+
+on:
+  pull_request:
+    paths:
+      - tool/tdweb/**
+      - .github/workflows/tdweb.yml
+  push:
+    branches: [main]
+    paths:
+      - tool/tdweb/**
+      - .github/workflows/tdweb.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tdweb-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      TDWEB_WORK: ${{ github.workspace }}/build/tdweb-work
+      TDWEB_OUT: ${{ github.workspace }}/build/tdweb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install --yes gperf
+      - name: Restore TDLib wasm
+        id: wasm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: build/tdweb-work/prebuilt
+          key: tdweb-wasm-${{ hashFiles('tool/tdweb/tdweb.lock') }}
+      - name: Build tdweb
+        run: tool/tdweb/build.sh
+      # Saved even when the wrapper step fails, so a retry skips the long
+      # TDLib compile.
+      - name: Save TDLib wasm
+        if: always() && steps.wasm-cache.outputs.cache-hit != 'true' && hashFiles('build/tdweb-work/prebuilt/lock.sha256') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: build/tdweb-work/prebuilt
+          key: tdweb-wasm-${{ hashFiles('tool/tdweb/tdweb.lock') }}
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('build/tdweb-work/prebuilt/lock.sha256') != ''
+        with:
+          name: td-wasm
+          path: build/tdweb-work/prebuilt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tdweb
+          path: build/tdweb
+          if-no-files-found: error
