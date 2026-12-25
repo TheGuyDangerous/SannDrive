@@ -273,7 +273,10 @@ void main() {
       await client.start();
       await reach<AuthReady>();
 
+      var closed = false;
       td.handlers['getMe'] = (clientId, _) {
+        if (closed) return null;
+        closed = true;
         scheduleMicrotask(
             () => td.authState(clientId, 'authorizationStateClosed'));
         return const {};
