@@ -146,7 +146,7 @@ class _UploadRow extends StatelessWidget {
                       height: 1.3,
                       color: task.status == UploadStatus.failed
                           ? scheme.error
-                          : scheme.onSurface.withOpacity(0.65),
+                          : scheme.onSurface.withValues(alpha: 0.65),
                     ),
                   ),
                   if (task.status == UploadStatus.uploading) ...[
@@ -178,7 +178,7 @@ class _UploadRow extends StatelessWidget {
         return const Icon(Iconsax.tick_circle, size: 22, color: AppColors.brand);
       case UploadStatus.canceled:
         return Icon(Iconsax.close_circle,
-            size: 22, color: scheme.onSurface.withOpacity(0.4));
+            size: 22, color: scheme.onSurface.withValues(alpha: 0.4));
       case UploadStatus.failed:
         return TextButton(
           onPressed: () => queue.retry(task.id),
@@ -199,7 +199,7 @@ class _UploadRow extends StatelessWidget {
           tooltip: 'Cancel',
           onPressed: () => queue.cancel(task.id),
           icon: Icon(Iconsax.close_circle,
-              size: 20, color: scheme.onSurface.withOpacity(0.55)),
+              size: 20, color: scheme.onSurface.withValues(alpha: 0.55)),
         );
     }
   }

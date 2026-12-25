@@ -70,7 +70,7 @@ class _DesktopLoginState extends ConsumerState<DesktopLogin> {
                       width: 64,
                       height: 64,
                       decoration: BoxDecoration(
-                        color: scheme.primary.withOpacity(0.15),
+                        color: scheme.primary.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(18),
                       ),
                       child:

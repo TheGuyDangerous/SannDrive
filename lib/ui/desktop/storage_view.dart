@@ -106,7 +106,7 @@ class StorageView extends StatelessWidget {
                     child: LinearProgressIndicator(
                       value: c.frac,
                       minHeight: 2,
-                      backgroundColor: scheme.outlineVariant.withOpacity(0.6),
+                      backgroundColor: scheme.outlineVariant.withValues(alpha: 0.6),
                       color: scheme.primary,
                     ),
                   ),

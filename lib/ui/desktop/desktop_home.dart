@@ -414,7 +414,7 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
               width: 34,
               height: 34,
               decoration: BoxDecoration(
-                color: scheme.primary.withOpacity(0.15),
+                color: scheme.primary.withValues(alpha: 0.15),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(Iconsax.cloud, size: 19, color: scheme.primary),
@@ -915,7 +915,7 @@ class _FileList extends StatelessWidget {
         final metaStyle = TextStyle(
           fontSize: 13,
           color: sel
-              ? scheme.onSecondaryContainer.withOpacity(0.8)
+              ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
               : scheme.onSurfaceVariant,
           fontFeatures: const [FontFeature.tabularFigures()],
         );
@@ -928,7 +928,7 @@ class _FileList extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
               child: InkWell(
                 borderRadius: BorderRadius.circular(16),
-                hoverColor: scheme.onSurface.withOpacity(0.05),
+                hoverColor: scheme.onSurface.withValues(alpha: 0.05),
                 onTap: () => onTap(i, item),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1007,7 +1007,7 @@ class _FileGrid extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
-              hoverColor: scheme.onSurface.withOpacity(0.05),
+              hoverColor: scheme.onSurface.withValues(alpha: 0.05),
               onTap: () => onTap(i, item),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1019,7 +1019,7 @@ class _FileGrid extends StatelessWidget {
                       child: Container(
                         decoration: BoxDecoration(
                           color: sel
-                              ? scheme.surfaceContainerHigh.withOpacity(0.6)
+                              ? scheme.surfaceContainerHigh.withValues(alpha: 0.6)
                               : scheme.surfaceContainerHigh,
                           borderRadius: BorderRadius.circular(10),
                         ),
@@ -1054,7 +1054,7 @@ class _FileGrid extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 11,
                         color: sel
-                            ? scheme.onSecondaryContainer.withOpacity(0.8)
+                            ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
                             : scheme.onSurfaceVariant,
                       ),
                     ),

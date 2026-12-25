@@ -39,7 +39,7 @@ class AppText {
     return TextStyle(
       fontSize: 12,
       height: 1.4,
-      color: scheme.onSurface.withOpacity(0.65),
+      color: scheme.onSurface.withValues(alpha: 0.65),
     );
   }
 }
@@ -86,7 +86,7 @@ class AppTheme {
         backgroundColor: scheme.surface,
         centerTitle: false,
       ),
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         elevation: 0,
         color: scheme.surfaceContainerHighest,
         margin: EdgeInsets.zero,
@@ -113,7 +113,7 @@ class AppTheme {
           borderSide: BorderSide.none,
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-        hintStyle: TextStyle(color: scheme.onSurface.withOpacity(0.4)),
+        hintStyle: TextStyle(color: scheme.onSurface.withValues(alpha: 0.4)),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -128,22 +128,22 @@ class AppTheme {
       ),
       chipTheme: ChipThemeData(
         elevation: 0,
-        backgroundColor: Colors.white.withOpacity(0.05),
-        side: BorderSide(color: scheme.onSurface.withOpacity(0.12)),
+        backgroundColor: Colors.white.withValues(alpha: 0.05),
+        side: BorderSide(color: scheme.onSurface.withValues(alpha: 0.12)),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        labelStyle: TextStyle(color: scheme.onSurface.withOpacity(0.8)),
+        labelStyle: TextStyle(color: scheme.onSurface.withValues(alpha: 0.8)),
       ),
       navigationBarTheme: NavigationBarThemeData(
         elevation: 0,
         backgroundColor: scheme.surfaceContainer,
-        indicatorColor: scheme.primary.withOpacity(0.10),
+        indicatorColor: scheme.primary.withValues(alpha: 0.10),
         surfaceTintColor: Colors.transparent,
       ),
       bottomSheetTheme: BottomSheetThemeData(
         elevation: 0,
         backgroundColor: scheme.surfaceContainer,
       ),
-      dialogTheme: DialogTheme(
+      dialogTheme: DialogThemeData(
         elevation: 0,
         backgroundColor: scheme.surfaceContainer,
         shape: RoundedRectangleBorder(

@@ -65,7 +65,7 @@ class InlineError extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: scheme.error.withOpacity(0.10),
+        color: scheme.error.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -112,7 +112,7 @@ class FloodWaitBanner extends StatelessWidget {
         padding: EdgeInsets.symmetric(
             horizontal: dense ? 12 : 16, vertical: dense ? 10 : 14),
         decoration: BoxDecoration(
-          color: scheme.tertiary.withOpacity(0.12),
+          color: scheme.tertiary.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(dense ? 10 : 14),
         ),
         child: Row(
@@ -137,7 +137,7 @@ class FloodWaitBanner extends StatelessWidget {
                     style: TextStyle(
                       fontSize: dense ? 11.5 : 12,
                       height: 1.3,
-                      color: scheme.onSurface.withOpacity(0.7),
+                      color: scheme.onSurface.withValues(alpha: 0.7),
                     ),
                   ),
                 ],
