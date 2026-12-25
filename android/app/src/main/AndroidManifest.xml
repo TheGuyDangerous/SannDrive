@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- TDLib talks to Telegram's data centers directly; release builds need this
+         (debug/profile manifests only add it for the Flutter tool). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+
     <application
-        android:label="sanndrive"
+        android:label="SannDrive"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
