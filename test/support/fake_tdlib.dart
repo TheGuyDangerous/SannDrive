@@ -63,6 +63,225 @@ class FakeTdlib implements TdTransport {
   /// empty map to leave the request unanswered.
   final handlers = <String, Json? Function(int clientId, Json request)>{};
 
+  // ---- Saved Messages ------------------------------------------------------
+
+  static const meId = 777000111;
+
+  /// The account's Saved Messages, by message id.
+  final saved = <int, Json>{};
+
+  /// Messages of some other chat, which SannDrive must never read.
+  final otherChatId = 424242;
+
+  int _nextMessageId = 1000;
+  int _nextFileId = 500;
+  int _clock = 1766000000;
+
+  /// Progress updates sent per upload / download.
+  int transferSteps = 3;
+
+  /// Leave uploads (or downloads) running until [finishTransfers].
+  bool holdTransfers = false;
+
+  /// The next upload fails with this TDLib error.
+  Json? failNextUpload;
+
+  final _held = <void Function()>[];
+
+  /// Completes transfers held by [holdTransfers].
+  void finishTransfers() {
+    final held = [..._held];
+    _held.clear();
+    for (final f in held) {
+      f();
+    }
+  }
+
+  static Json formatted(String text) =>
+      {'@type': 'formattedText', 'text': text};
+
+  Json fileJson(int id, int size,
+          {String path = '',
+          bool downloaded = false,
+          int downloadedSize = 0}) =>
+      {
+        '@type': 'file',
+        'id': id,
+        'size': size,
+        'expected_size': size,
+        'local': {
+          '@type': 'localFile',
+          'path': path,
+          'is_downloading_completed': downloaded,
+          'downloaded_size': downloaded ? size : downloadedSize,
+        },
+        'remote': {
+          '@type': 'remoteFile',
+          'id': 'remote-$id',
+          'uploaded_size': size,
+          'is_uploading_completed': true,
+        },
+      };
+
+  /// A file message of [type] (`messageDocument`, `messagePhoto`,
+  /// `messageVideo`, `messageAudio`, `messageVoiceNote`, `messageText`).
+  Json fileMessage({
+    int? id,
+    String type = 'messageDocument',
+    String fileName = 'file.bin',
+    int size = 1000,
+    String caption = '',
+    int? chatId,
+  }) {
+    final messageId = id ?? _nextMessageId++;
+    final file = fileJson(_nextFileId++, size);
+    final Json content = switch (type) {
+      'messagePhoto' => {
+          '@type': type,
+          'photo': {
+            '@type': 'photo',
+            'sizes': [
+              {
+                '@type': 'photoSize',
+                'type': 'm',
+                'photo': fileJson(_nextFileId++, 10),
+                'width': 320,
+                'height': 240,
+              },
+              {
+                '@type': 'photoSize',
+                'type': 'y',
+                'photo': file,
+                'width': 1280,
+                'height': 960,
+              },
+            ],
+          },
+          'caption': formatted(caption),
+        },
+      'messageVideo' => {
+          '@type': type,
+          'video': {
+            '@type': 'video',
+            'file_name': fileName,
+            'mime_type': 'video/mp4',
+            'video': file,
+          },
+          'caption': formatted(caption),
+        },
+      'messageAudio' => {
+          '@type': type,
+          'audio': {
+            '@type': 'audio',
+            'file_name': fileName,
+            'mime_type': 'audio/mpeg',
+            'audio': file,
+          },
+          'caption': formatted(caption),
+        },
+      'messageVoiceNote' => {
+          '@type': type,
+          'voice_note': {
+            '@type': 'voiceNote',
+            'mime_type': 'audio/ogg',
+            'voice': file,
+          },
+          'caption': formatted(caption),
+        },
+      'messageText' => {'@type': type, 'text': formatted(caption)},
+      _ => {
+          '@type': type,
+          'document': {
+            '@type': 'document',
+            'file_name': fileName,
+            'mime_type': 'application/octet-stream',
+            'document': file,
+          },
+          'caption': formatted(caption),
+        },
+    };
+    return {
+      '@type': 'message',
+      'id': messageId,
+      'chat_id': chatId ?? meId,
+      'date': _clock++,
+      'content': content,
+    };
+  }
+
+  /// Puts a message into Saved Messages (without telling the client).
+  Json addSaved(Json message) {
+    saved[message['id'] as int] = message;
+    return message;
+  }
+
+  /// Another device saved a file: store it and send updateNewMessage.
+  void externalAdd(Json message) {
+    if (message['chat_id'] == meId) addSaved(message);
+    emit(lastClientId, {'@type': 'updateNewMessage', 'message': message});
+  }
+
+  /// Another device deleted messages.
+  void externalDelete(List<int> ids, {bool permanent = true}) {
+    if (permanent) ids.forEach(saved.remove);
+    emit(lastClientId, {
+      '@type': 'updateDeleteMessages',
+      'chat_id': meId,
+      'message_ids': ids,
+      'is_permanent': permanent,
+      'from_cache': !permanent,
+    });
+  }
+
+  /// Another device edited a caption.
+  void externalCaption(int id, String caption) {
+    final content = (saved[id]!['content'] as Map).cast<String, dynamic>();
+    content['caption'] = formatted(caption);
+    emit(lastClientId, {
+      '@type': 'updateMessageContent',
+      'chat_id': meId,
+      'message_id': id,
+      'new_content': content,
+    });
+  }
+
+  static const _filterTypes = {
+    'searchMessagesFilterDocument': {'messageDocument'},
+    'searchMessagesFilterPhotoAndVideo': {'messagePhoto', 'messageVideo'},
+    'searchMessagesFilterAudio': {'messageAudio'},
+    'searchMessagesFilterVoiceNote': {'messageVoiceNote'},
+    'searchMessagesFilterVideoNote': {'messageVideoNote'},
+    'searchMessagesFilterAnimation': {'messageAnimation'},
+  };
+
+  static Json? _fileOf(Json message) {
+    final content = message['content'] as Map;
+    final media = content['document'] ??
+        content['video'] ??
+        content['audio'] ??
+        content['voice_note'];
+    if (media is Map) {
+      final f = media['document'] ??
+          media['video'] ??
+          media['audio'] ??
+          media['voice'];
+      return (f as Map).cast<String, dynamic>();
+    }
+    final photo = content['photo'];
+    if (photo is Map) {
+      return ((photo['sizes'] as List).last['photo'] as Map)
+          .cast<String, dynamic>();
+    }
+    return null;
+  }
+
+  Json? _messageWithFile(int fileId) {
+    for (final m in saved.values) {
+      if (_fileOf(m)?['id'] == fileId) return m;
+    }
+    return null;
+  }
+
   final _events = StreamController<Json>.broadcast();
   final requests = <Json>[];
   final _started = <int>{};
@@ -250,6 +469,150 @@ class FakeTdlib implements TdTransport {
       case 'close':
         _ok(clientId, request);
         _close(clientId);
+      case 'createPrivateChat':
+        reply(clientId, request,
+            {'@type': 'chat', 'id': request['user_id'], 'title': 'Sanni'});
+      case 'searchChatMessages':
+        if (request['chat_id'] != meId) {
+          reply(clientId, request, {
+            '@type': 'foundChatMessages',
+            'messages': [],
+            'next_from_message_id': 0
+          });
+          return;
+        }
+        final types = _filterTypes[(request['filter'] as Map?)?['@type']] ?? {};
+        final from = request['from_message_id'] as int? ?? 0;
+        final limit = request['limit'] as int? ?? 100;
+        final matching = saved.values
+            .where((m) => types.contains((m['content'] as Map)['@type']))
+            .where((m) => from == 0 || (m['id'] as int) < from)
+            .toList()
+          ..sort((a, b) => (b['id'] as int).compareTo(a['id'] as int));
+        final page = matching.take(limit).toList();
+        reply(clientId, request, {
+          '@type': 'foundChatMessages',
+          'total_count': matching.length,
+          'messages': page,
+          'next_from_message_id': matching.length > limit ? page.last['id'] : 0,
+        });
+      case 'getMessage':
+        final message = saved[request['message_id']];
+        if (request['chat_id'] != meId || message == null) {
+          error(clientId, request, 404, 'Not Found');
+          return;
+        }
+        reply(clientId, request, message);
+      case 'sendMessage':
+        final input = request['input_message_content'] as Map;
+        final path = (input['document'] as Map)['path'] as String;
+        final caption = ((input['caption'] as Map?)?['text'] as String?) ?? '';
+        final pending = fileMessage(
+            fileName: path.split('/').last, size: 4000, caption: caption);
+        pending['sending_state'] = {'@type': 'messageSendingStatePending'};
+        reply(clientId, request, pending);
+        emit(clientId, {'@type': 'updateNewMessage', 'message': pending});
+        final file = _fileOf(pending)!;
+        void finish() {
+          final failure = failNextUpload;
+          if (failure != null) {
+            failNextUpload = null;
+            emit(clientId, {
+              '@type': 'updateMessageSendFailed',
+              'message': {...pending, 'id': _nextMessageId++},
+              'old_message_id': pending['id'],
+              'error': {'@type': 'error', ...failure},
+            });
+            return;
+          }
+          final sent = {...pending, 'id': _nextMessageId++}
+            ..remove('sending_state');
+          saved[sent['id'] as int] = sent;
+          emit(clientId, {
+            '@type': 'updateMessageSendSucceeded',
+            'message': sent,
+            'old_message_id': pending['id'],
+          });
+        }
+
+        for (var i = 1; i <= transferSteps; i++) {
+          emit(clientId, {
+            '@type': 'updateFile',
+            'file': {
+              ...file,
+              'remote': {
+                ...(file['remote'] as Map),
+                'uploaded_size': (4000 * i / (transferSteps + 1)).round(),
+                'is_uploading_completed': false,
+              },
+            },
+          });
+        }
+        if (holdTransfers) {
+          _held.add(finish);
+        } else {
+          finish();
+        }
+      case 'editMessageCaption':
+        final message = saved[request['message_id']];
+        if (message == null) {
+          error(clientId, request, 400, 'MESSAGE_ID_INVALID');
+          return;
+        }
+        final content = (message['content'] as Map).cast<String, dynamic>();
+        content['caption'] = request['caption'];
+        reply(clientId, request, message);
+        emit(clientId, {
+          '@type': 'updateMessageContent',
+          'chat_id': meId,
+          'message_id': message['id'],
+          'new_content': content,
+        });
+      case 'deleteMessages':
+        final ids = [
+          for (final id in request['message_ids'] as List) id as int
+        ];
+        ids.forEach(saved.remove);
+        _ok(clientId, request);
+        emit(clientId, {
+          '@type': 'updateDeleteMessages',
+          'chat_id': request['chat_id'],
+          'message_ids': ids,
+          'is_permanent': true,
+          'from_cache': false,
+        });
+      case 'downloadFile':
+        final fileId = request['file_id'] as int;
+        final message = _messageWithFile(fileId);
+        if (message == null) {
+          error(clientId, request, 400, 'FILE_ID_INVALID');
+          return;
+        }
+        final file = _fileOf(message)!;
+        final size = file['size'] as int;
+        reply(clientId, request, fileJson(fileId, size));
+        for (var i = 1; i <= transferSteps; i++) {
+          emit(clientId, {
+            '@type': 'updateFile',
+            'file': fileJson(fileId, size,
+                downloadedSize: (size * i / (transferSteps + 1)).round()),
+          });
+        }
+        void finish() {
+          final path = '/fake/tdlib_files/documents/file_$fileId';
+          file['local'] =
+              fileJson(fileId, size, path: path, downloaded: true)['local'];
+          emit(clientId, {
+            '@type': 'updateFile',
+            'file': {...file}
+          });
+        }
+
+        if (holdTransfers) {
+          _held.add(finish);
+        } else {
+          finish();
+        }
       case 'getMe':
         reply(clientId, request, {
           '@type': 'user',
