@@ -226,7 +226,7 @@ jobs:
           [ -n "$TG_API_HASH" ] && defines+=("--dart-define=TG_API_HASH=$TG_API_HASH")
           flutter build macos --release \
             --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" "${defines[@]}"
-      - name: Check signature and TDLib symbols
+      - name: Check signature, entitlements and TDLib symbols
         run: |
           set -euo pipefail
           app=build/macos/Build/Products/Release/SannDrive.app
@@ -234,6 +234,16 @@ jobs:
           grep -q ' _td_create_client_id$' <<<"$symbols" || { echo "TDLib is not linked into $app"; exit 1; }
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv "$app" 2>&1 | grep -E 'Signature|TeamIdentifier'
+          # A release app holds a Telegram session: no debugger may attach.
+          entitlements="$(codesign -d --entitlements - --xml "$app" 2>/dev/null)"
+          if grep -q 'com.apple.security.get-task-allow' <<<"$entitlements"; then
+            echo "The release app carries com.apple.security.get-task-allow"
+            exit 1
+          fi
+          for needed in network.client files.user-selected.read-write; do
+            grep -q "com.apple.security.$needed" <<<"$entitlements" \
+              || { echo "The release app lacks com.apple.security.$needed"; exit 1; }
+          done
       - name: Package DMG
         run: |
           set -euo pipefail
