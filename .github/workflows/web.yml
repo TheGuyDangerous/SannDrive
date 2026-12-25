@@ -1,0 +1,115 @@
+name: web
+
+# Tests and builds the web version, and deploys it to Vercel
+# (https://drive.sannnidhya.in) on pushes to main.
+#
+# Repository secrets:
+#   TG_API_ID, TG_API_HASH   Telegram app credentials from my.telegram.org,
+#                            compiled into main builds. Without them the site
+#                            shows its "no Telegram app credentials" screen.
+#   VERCEL_TOKEN             Vercel access token (vercel.com/account/tokens).
+#   VERCEL_ORG_ID            Vercel team id of the sanndrive-web project.
+#   VERCEL_PROJECT_ID        Project id of sanndrive-web.
+# Deployment is skipped, not failed, while any Vercel secret is missing.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.44.8
+  VERCEL_CLI_VERSION: 69.10.0
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Check vendored web assets
+        run: |
+          tool/tdweb/verify.sh web/tdweb
+          # web/sqlite3.wasm must come from the same sqlite3.dart release as
+          # the sqlite3 package in pubspec.lock.
+          locked="$(awk '/^  sqlite3:$/{f=1} f&&/version:/{gsub(/"/,"",$2); print $2; exit}' pubspec.lock)"
+          if [ "$locked" != "2.9.4" ]; then
+            echo "::error::pubspec.lock has sqlite3 $locked; refresh web/sqlite3.wasm from the sqlite3-$locked release"
+            exit 1
+          fi
+          echo "922a76b182b6af69b030c8e2fdd3283ecc8e827248b20e4b1f3f3db170b52117  web/sqlite3.wasm" | sha256sum -c -
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - name: Test the tdweb bridge
+        run: node --test 'test/js/*_test.mjs'
+      - name: Build
+        env:
+          # Credentials only go into builds of main, which are deployed.
+          TG_API_ID: ${{ github.event_name != 'pull_request' && secrets.TG_API_ID || '' }}
+          TG_API_HASH: ${{ github.event_name != 'pull_request' && secrets.TG_API_HASH || '' }}
+        run: |
+          # iconsax 0.0.8 declares an icon at codepoint 0, which the icon
+          # tree shaker rejects, so the icon fonts ship whole.
+          args=(--release --base-href / --no-tree-shake-icons)
+          if [ -n "$TG_API_ID" ] && [ -n "$TG_API_HASH" ]; then
+            args+=(--dart-define=TG_API_ID="$TG_API_ID" --dart-define=TG_API_HASH="$TG_API_HASH")
+          else
+            echo "::notice::Building without Telegram app credentials (TG_API_ID/TG_API_HASH)"
+          fi
+          flutter build web "${args[@]}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web
+          path: build/web
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: web-deploy
+      cancel-in-progress: false
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Check Vercel secrets
+        id: vercel
+        run: |
+          if [ -n "$VERCEL_TOKEN" ] && [ -n "$VERCEL_ORG_ID" ] && [ -n "$VERCEL_PROJECT_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping the Vercel deploy: add VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID to deploy from CI"
+          fi
+      - uses: actions/download-artifact@v8
+        if: steps.vercel.outputs.ready == 'true'
+        with:
+          name: web
+          path: site
+      - uses: actions/setup-node@v7
+        if: steps.vercel.outputs.ready == 'true'
+        with:
+          node-version: "22"
+      - name: Deploy to Vercel
+        if: steps.vercel.outputs.ready == 'true'
+        run: |
+          url="$(npx --yes "vercel@$VERCEL_CLI_VERSION" deploy site --prod --yes --token "$VERCEL_TOKEN")"
+          echo "Deployed $url"
+          echo "### Deployed to https://drive.sannnidhya.in ($url)" >> "$GITHUB_STEP_SUMMARY"
