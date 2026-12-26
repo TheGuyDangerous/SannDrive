@@ -6,7 +6,6 @@ import '../../shared/controllers/auth_controller.dart';
 import '../../shared/controllers/setup_controller.dart';
 import '../../shared/services/telegram/credentials.dart';
 
-/// Describes which api_id / api_hash this build is using.
 String describeCredentialsSource(SetupState setup) => switch (setup.source) {
       CredentialsSource.builtIn => 'Built into this build',
       CredentialsSource.custom =>
@@ -14,9 +13,6 @@ String describeCredentialsSource(SetupState setup) => switch (setup.source) {
       null => 'None',
     };
 
-/// The advanced override: use your own Telegram app credentials instead of
-/// the ones compiled into the build. [signedIn] means applying them signs
-/// the current account out first.
 Future<void> showAppCredentialsDialog(BuildContext context,
     {required bool signedIn}) {
   return showDialog<void>(

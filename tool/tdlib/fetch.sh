@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# Downloads the pinned TDLib (tdjson) build for one or more platforms, checks
-# its SHA-256 against tool/tdlib/versions.env and unpacks it where the
-# platform build picks it up:
-#
-#   android  android/app/src/main/jniLibs/<abi>/libtdjson.so
-#   windows  windows/tdlib/*.dll                  (installed next to the exe)
-#   macos    macos/tdlib/TDLibFramework.xcframework + macos/tdlib/TDLib.xcconfig
-#   ios      ios/tdlib/TDLibFramework.xcframework   + ios/tdlib/TDLib.xcconfig
-#
-# On macOS and iOS the xcframework holds static libraries; TDLib.xcconfig
-# (included optionally by the Flutter xcconfigs) force-loads them into the
-# Runner executable. Without it the apps still build and run in demo mode.
-#
-# Usage: tool/tdlib/fetch.sh [android] [windows] [macos] [ios] [all]
-# Downloads are cached in $TDLIB_CACHE_DIR (default: .tdlib-cache/).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -30,7 +15,6 @@ sha256() {
   fi
 }
 
-# download <url> <sha256> -> prints the path of the verified file
 download() {
   local url="$1" want="$2" file
   file="$cache/$want-$(basename "$url")"
@@ -88,8 +72,6 @@ fetch_windows() {
   echo "TDLib $TDLIB_WINDOWS_VERSION -> windows/tdlib"
 }
 
-# The tdjson C API. Nothing in the Runner references it, so the Apple builds
-# have to keep these symbols explicitly.
 td_api=(
   td_create_client_id td_send td_receive td_execute
   td_json_client_create td_json_client_send td_json_client_receive
@@ -98,7 +80,6 @@ td_api=(
   td_set_log_file_path td_set_log_max_file_size td_set_log_verbosity_level
 )
 
-# fetch_apple <platform dir> <xcconfig body> <slice>...
 fetch_apple() {
   local dir="$1" xcconfig="$2" archive tmp slice
   shift 2
@@ -133,14 +114,14 @@ EOF
 }
 
 fetch_macos() {
-  # shellcheck disable=SC2016 # Xcode expands $(PROJECT_DIR), not the shell.
+  # shellcheck disable=SC2016
   fetch_apple macos \
     'TDLIB_LDFLAGS = -force_load "$(PROJECT_DIR)/tdlib/TDLibFramework.xcframework/macos-arm64_x86_64/TDLibFramework.framework/Versions/A/TDLibFramework" -lc++ -lz' \
     macos-arm64_x86_64
 }
 
 fetch_ios() {
-  # shellcheck disable=SC2016 # Xcode expands $(PROJECT_DIR), not the shell.
+  # shellcheck disable=SC2016
   fetch_apple ios \
     'TDLIB_LDFLAGS[sdk=iphoneos*] = -force_load "$(PROJECT_DIR)/tdlib/TDLibFramework.xcframework/ios-arm64/TDLibFramework.framework/TDLibFramework" -lc++ -lz
 TDLIB_LDFLAGS[sdk=iphonesimulator*] = -force_load "$(PROJECT_DIR)/tdlib/TDLibFramework.xcframework/ios-arm64_x86_64-simulator/TDLibFramework.framework/TDLibFramework" -lc++ -lz' \

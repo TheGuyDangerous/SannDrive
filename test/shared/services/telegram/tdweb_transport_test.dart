@@ -10,8 +10,6 @@ import 'package:sanndrive/shared/services/telegram/tg_client.dart';
 import '../../../support/fake_tdlib.dart';
 import '../../../support/wait.dart';
 
-/// Stands in for web/sanndrive_tdweb.js: records what the transport asks
-/// of the page and lets a test answer like tdweb would, as JSON text.
 class FakePage implements TdwebJs {
   final creates = <(int, Json)>[];
   final sent = <(int, Json)>[];
@@ -48,8 +46,6 @@ class FakePage implements TdwebJs {
       onEvent[clientId]!(jsonEncode({...event, '@client_id': clientId}));
 }
 
-/// The page with TDLib itself behind it: FakeTdlib plays Telegram, so the
-/// real TdlibClient can run on TdwebTransport end to end.
 class PageOverFakeTdlib implements TdwebJs {
   PageOverFakeTdlib(this.td) {
     td.events.listen((event) {
@@ -195,7 +191,6 @@ void main() {
       await pumpEventQueue();
       await transport.saveDownloadedFile('/tdlib/f/a.pdf', 'Report.pdf');
       expect(page.saved, [(1, 55, 'Report.pdf')]);
-      // The update still reaches TdlibClient.
       expect(events.single['@type'], 'updateFile');
     });
 
@@ -301,7 +296,6 @@ void main() {
           .firstWhere((e) => e is UploadDone) as UploadDone;
       final content =
           td.sent('sendMessage').single['input_message_content'] as Json;
-      // The page swaps this path for the picked Blob (inputFileBlob).
       expect(content['document'], {
         '@type': 'inputFileLocal',
         'path': 'browser-file:file1/a.pdf',

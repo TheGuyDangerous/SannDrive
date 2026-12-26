@@ -40,7 +40,6 @@ void main() {
     expect(find.text('That code isn\'t right. Check it and try again.'),
         findsOneWidget);
 
-    // Five digits submit on their own.
     await tester.enterText(field, '12345');
     await settle(tester);
 

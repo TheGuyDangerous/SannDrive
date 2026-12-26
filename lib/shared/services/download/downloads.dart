@@ -62,16 +62,12 @@ final downloadsProvider =
   );
 });
 
-/// Downloads Saved Messages files into TDLib's files directory, with
-/// progress per drive item. A file already downloaded is reused.
 class DownloadsController extends StateNotifier<Map<String, DownloadTask>> {
   DownloadsController(
     this._client, {
     FutureOr<void> Function(String itemId, String path)? onDownloaded,
     bool Function(String path)? exists,
   })  : _onDownloaded = onDownloaded,
-        // In the browser TDLib's files live in tdweb's storage, not on a
-        // file system; asking TDLib again is cheap.
         _exists = exists ?? ((path) => !kIsWeb && File(path).existsSync()),
         super(const {});
 
@@ -81,8 +77,6 @@ class DownloadsController extends StateNotifier<Map<String, DownloadTask>> {
   final _subs = <String, StreamSubscription<DownloadEvent>>{};
   final _waiters = <String, Completer<String>>{};
 
-  /// The local path of [item]'s file, downloading it first if needed.
-  /// Throws [DriveException] when it fails or is canceled.
   Future<String> download(DriveItem item) {
     final known = item.localPath;
     if (known != null && _exists(known)) return Future.value(known);

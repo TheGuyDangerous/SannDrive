@@ -7,10 +7,8 @@ import '../services/telegram/td_transport_loader.dart';
 enum SetupStage {
   loading,
 
-  /// Neither the build nor the user supplied api_id / api_hash.
   noCredentials,
 
-  /// The TDLib native library isn't bundled in this build.
   engineUnavailable,
 
   ready,
@@ -21,8 +19,6 @@ class SetupState {
   final TgCredentials? credentials;
   final CredentialsSource? source;
 
-  /// Whether the build itself carries credentials (the custom override can
-  /// then be removed to fall back to them).
   final bool hasBuiltIn;
 
   const SetupState({
@@ -33,13 +29,11 @@ class SetupState {
   });
 }
 
-/// The process-wide TDLib transport; null when TDLib isn't available.
 final tdTransportProvider = Provider<TdTransport?>((ref) => openTdTransport());
 
 final credentialsStoreProvider =
     Provider<CredentialsStore>((ref) => CredentialsStore());
 
-/// Credentials compiled into this build (overridden in tests).
 final builtInCredentialsProvider =
     Provider<TgCredentials?>((ref) => builtInCredentials());
 
@@ -52,8 +46,6 @@ final setupControllerProvider =
   );
 });
 
-/// Decides whether the app can talk to Telegram at all, and with which
-/// application credentials.
 class SetupController extends StateNotifier<SetupState> {
   SetupController(
     this._store, {
@@ -96,14 +88,12 @@ class SetupController extends StateNotifier<SetupState> {
     );
   }
 
-  /// Uses the developer's own api_id / api_hash instead of the built-in ones.
   Future<void> saveCustomCredentials(TgCredentials creds) async {
     await _store.save(creds);
     if (!mounted) return;
     _apply(creds);
   }
 
-  /// Drops the custom override and goes back to the built-in credentials.
   Future<void> clearCustomCredentials() async {
     await _store.clear();
     if (!mounted) return;

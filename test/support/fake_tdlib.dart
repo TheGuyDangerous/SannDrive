@@ -5,10 +5,6 @@ import 'package:sanndrive/shared/services/telegram/tdlib_environment.dart';
 
 typedef Json = Map<String, dynamic>;
 
-/// A scripted stand-in for TDLib's JSON interface: it plays Telegram's side
-/// of the authorization state machine (and, with [handlers], any other
-/// request) so the real [TdlibClient] can be tested without the native
-/// library or the network.
 class FakeTdlib implements TdTransport {
   FakeTdlib({
     this.validCode = '12345',
@@ -29,66 +25,48 @@ class FakeTdlib implements TdTransport {
     this.codeTimeout = 60,
   });
 
-  /// The login code Telegram "sent".
   String validCode;
 
-  /// The two-step verification password; null when the account has none.
   String? password;
   String passwordHint;
 
-  /// Telegram requires a login email before sending a code.
   bool needsEmail;
   String validEmailCode = '777777';
 
-  /// False: the number has no account (authorizationStateWaitRegistration).
   bool registered;
 
-  /// A session survives in TDLib's database (survives new clients).
   bool loggedIn;
 
-  /// The key TDLib's database was created with; null while there's none.
   String? databaseKey;
 
   Json codeType;
   Json? nextCodeType;
   int codeTimeout;
 
-  /// Numbers that Telegram rejects as invalid.
   final invalidPhones = <String>{'+10'};
 
-  /// Answer `setTdlibParameters` with "can't lock" this many times first.
   int lockedAttempts = 0;
 
-  /// Custom responses by request type; return null to fall through, or an
-  /// empty map to leave the request unanswered.
   final handlers = <String, Json? Function(int clientId, Json request)>{};
-
-  // ---- Saved Messages ------------------------------------------------------
 
   static const meId = 777000111;
 
-  /// The account's Saved Messages, by message id.
   final saved = <int, Json>{};
 
-  /// Messages of some other chat, which SannDrive must never read.
   final otherChatId = 424242;
 
   int _nextMessageId = 1000;
   int _nextFileId = 500;
   int _clock = 1766000000;
 
-  /// Progress updates sent per upload / download.
   int transferSteps = 3;
 
-  /// Leave uploads (or downloads) running until [finishTransfers].
   bool holdTransfers = false;
 
-  /// The next upload fails with this TDLib error.
   Json? failNextUpload;
 
   final _held = <void Function()>[];
 
-  /// Completes transfers held by [holdTransfers].
   void finishTransfers() {
     final held = [..._held];
     _held.clear();
@@ -123,8 +101,6 @@ class FakeTdlib implements TdTransport {
         },
       };
 
-  /// A file message of [type] (`messageDocument`, `messagePhoto`,
-  /// `messageVideo`, `messageAudio`, `messageVoiceNote`, `messageText`).
   Json fileMessage({
     int? id,
     String type = 'messageDocument',
@@ -209,19 +185,16 @@ class FakeTdlib implements TdTransport {
     };
   }
 
-  /// Puts a message into Saved Messages (without telling the client).
   Json addSaved(Json message) {
     saved[message['id'] as int] = message;
     return message;
   }
 
-  /// Another device saved a file: store it and send updateNewMessage.
   void externalAdd(Json message) {
     if (message['chat_id'] == meId) addSaved(message);
     emit(lastClientId, {'@type': 'updateNewMessage', 'message': message});
   }
 
-  /// Another device deleted messages.
   void externalDelete(List<int> ids, {bool permanent = true}) {
     if (permanent) ids.forEach(saved.remove);
     emit(lastClientId, {
@@ -233,7 +206,6 @@ class FakeTdlib implements TdTransport {
     });
   }
 
-  /// Another device edited a caption.
   void externalCaption(int id, String caption) {
     final content = (saved[id]!['content'] as Map).cast<String, dynamic>();
     content['caption'] = formatted(caption);
@@ -290,7 +262,6 @@ class FakeTdlib implements TdTransport {
 
   int get lastClientId => _nextClientId - 1;
 
-  /// Requests of [type], each with its `@client_id`.
   List<Json> sent(String type) => [
         for (final r in requests)
           if (r['@type'] == type) r
@@ -311,7 +282,6 @@ class FakeTdlib implements TdTransport {
   @override
   Stream<Json> get events => _events.stream;
 
-  /// Pushes an update as if TDLib sent it unprompted.
   void emit(int clientId, Json update) =>
       _events.add({...update, '@client_id': clientId});
 
@@ -462,7 +432,6 @@ class FakeTdlib implements TdTransport {
       case 'logOut':
         _ok(clientId, request);
         loggedIn = false;
-        // TDLib destroys its database on logout.
         databaseKey = null;
         authState(clientId, 'authorizationStateLoggingOut');
         _close(clientId);
@@ -628,8 +597,6 @@ class FakeTdlib implements TdTransport {
   }
 }
 
-/// Directories and key for TDLib without touching the file system or the
-/// platform keychain.
 class FakeTdlibEnvironment implements TdlibEnvironment {
   FakeTdlibEnvironment({
     this.key = 'a2V5LWZvci10ZXN0cw==',
@@ -641,7 +608,6 @@ class FakeTdlibEnvironment implements TdlibEnvironment {
   Object? keyError;
   int wipes = 0;
 
-  /// Lets a test reset its [FakeTdlib] database when the client wipes it.
   void Function()? onWipe;
 
   @override

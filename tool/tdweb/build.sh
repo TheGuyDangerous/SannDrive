@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Builds tdweb (TDLib compiled to WebAssembly plus its JavaScript wrapper)
-# from the official tdlib/td sources pinned in tool/tdweb/tdweb.lock, using
-# the scripts in tdlib/td example/web exactly as its README describes.
-#
-# Output: $TDWEB_OUT (default build/tdweb) with the files that go into web/tdweb/.
-#
-# The slow part (TDLib -> wasm) is cached in $TDWEB_WORK/prebuilt, keyed by the
-# lock file, so re-running only repeats the quick webpack step.
-#
-# Needs: git, curl, cmake, make, a C++ compiler, gperf, python3, node >= 22.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,7 +22,7 @@ sha256() {
   fi
 }
 
-fetch() { # url file sha256
+fetch() {
   if [ -f "$2" ] && [ "$(sha256 "$2")" = "$3" ]; then
     return
   fi
@@ -92,7 +82,6 @@ else
   fetch "https://github.com/openssl/openssl/archive/$OPENSSL_TAG.tar.gz" \
     "$web_dir/$OPENSSL_TAG.tar.gz" "$OPENSSL_SHA256"
 
-  # build-tdlib.sh runs `cmake --build` without -j; this keeps it parallel.
   export CMAKE_BUILD_PARALLEL_LEVEL="$jobs"
   log "Building OpenSSL for wasm"
   (cd "$web_dir" && ./build-openssl.sh)
@@ -108,9 +97,6 @@ fi
 log "Building the tdweb wrapper"
 mkdir -p "$web_dir/tdweb/src/prebuilt/release"
 cp "$prebuilt/td_wasm.js" "$prebuilt/td_wasm.wasm" "$web_dir/tdweb/src/prebuilt/release/"
-# Upstream uses publicPath '' (files at the site root). 'auto' lets the files
-# live in web/tdweb/: the page finds the worker next to tdweb.js, and the
-# worker finds the wasm next to itself.
 sed -i.bak "s#publicPath: ''#publicPath: 'auto'#" "$web_dir/tdweb/webpack.config.js"
 grep -q "publicPath: 'auto'" "$web_dir/tdweb/webpack.config.js"
 (cd "$web_dir/tdweb" && npm ci --no-audit --no-fund && npm run build)

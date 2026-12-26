@@ -27,17 +27,11 @@ class StorageStats {
       byCategory[c] ?? const CategoryUsage(0, 0);
 }
 
-/// The local SQLite copy of the drive: one row per Saved Messages file and
-/// per folder. It is a cache of Telegram (rebuilt by a full sync), except
-/// for empty folders the user created on this device ([DriveItem.pinned]).
 class DriveIndex {
   DriveIndex({sqflite.DatabaseFactory? factory, String? dbPath})
       : _factory = factory,
         _dbPath = dbPath;
 
-  // v2 dropped the cache of v1, which mixed in the demo mode's samples.
-  // v3 adds captions, tags, downloads and user-created folders; the cache
-  // is rebuilt from Telegram.
   static const _version = 3;
 
   final sqflite.DatabaseFactory? _factory;
@@ -69,8 +63,6 @@ CREATE TABLE items(
   Future<sqflite.Database> _open() async {
     final factory = _factory ?? sqflite.databaseFactory;
     var path = _dbPath;
-    // The browser has no app directory; sqflite's web factory keeps the
-    // database in IndexedDB under this name.
     if (path == null && kIsWeb) path = 'drive_index.db';
     if (path == null) {
       final dir = await getApplicationSupportDirectory();
@@ -89,8 +81,6 @@ CREATE TABLE items(
     );
   }
 
-  // Tags are stored space-separated with a space on each side, so a whole
-  // tag matches with LIKE '% tag %'.
   static String _tagColumn(List<String> tags) =>
       tags.isEmpty ? '' : ' ${tags.join(' ')} ';
 
@@ -131,14 +121,12 @@ CREATE TABLE items(
   List<DriveItem> _rows(List<Map<String, Object?>> rows) =>
       [for (final r in rows) _fromRow(r)];
 
-  /// Inserts or replaces one item as is.
   Future<void> insert(DriveItem item) async {
     final db = await _db;
     await db.insert('items', _toRow(item),
         conflictAlgorithm: sqflite.ConflictAlgorithm.replace);
   }
 
-  // Keeps a downloaded copy known across re-syncs of the same message.
   Future<void> _putFiles(
       sqflite.DatabaseExecutor db, Iterable<DriveItem> files) async {
     final ids = [for (final f in files) f.id];
@@ -164,8 +152,6 @@ CREATE TABLE items(
     await batch.commit(noResult: true);
   }
 
-  /// Makes sure every folder above a file or a pinned folder exists, and
-  /// removes derived folders nothing points into any more.
   Future<void> _settleFolders(sqflite.DatabaseExecutor db) async {
     final parents = await db.rawQuery(
         'SELECT DISTINCT parent_id FROM items WHERE parent_id IS NOT NULL');
@@ -210,7 +196,6 @@ CREATE TABLE items(
     await batch.commit(noResult: true);
   }
 
-  /// Adds or updates files (e.g. a finished upload, an edited caption).
   Future<void> upsertFiles(Iterable<DriveItem> files) async {
     final db = await _db;
     await db.transaction((txn) async {
@@ -219,7 +204,6 @@ CREATE TABLE items(
     });
   }
 
-  /// Full sync: the index's files become exactly [files].
   Future<void> replaceFiles(Iterable<DriveItem> files) async {
     final db = await _db;
     final list = files.toList();
@@ -240,7 +224,6 @@ CREATE TABLE items(
     });
   }
 
-  /// Forgets files whose messages were deleted.
   Future<void> removeMessages(Iterable<int> messageIds) async {
     final ids = messageIds.toList();
     if (ids.isEmpty) return;
@@ -269,7 +252,6 @@ CREATE TABLE items(
     return [folderId, '$escaped/%'];
   }
 
-  /// Removes an item; for a folder, everything inside it too.
   Future<void> delete(String id) async {
     final db = await _db;
     await db.transaction((txn) async {
@@ -284,7 +266,6 @@ CREATE TABLE items(
     });
   }
 
-  /// Creates an (empty) folder on this device.
   Future<void> createFolder(List<String> path) async {
     if (path.isEmpty) return;
     final db = await _db;
@@ -308,8 +289,6 @@ CREATE TABLE items(
     });
   }
 
-  /// Moves the pinned folders of [fromId]'s subtree under [toId] (the files
-  /// move by their captions, through [upsertFiles]).
   Future<void> movePinnedFolders(String fromId, String toId) async {
     final db = await _db;
     await db.transaction((txn) async {
@@ -360,7 +339,6 @@ CREATE TABLE items(
     ));
   }
 
-  /// Every file inside [folderId], however deep.
   Future<List<DriveItem>> filesUnder(String folderId) async {
     final db = await _db;
     return _rows(await db.query('items',
@@ -368,14 +346,12 @@ CREATE TABLE items(
         whereArgs: _subtreeArgs(folderId)));
   }
 
-  /// Every folder, for pickers.
   Future<List<DriveItem>> folders() async {
     final db = await _db;
     return _rows(await db.query('items',
         where: 'is_folder = 1', orderBy: 'id COLLATE NOCASE ASC'));
   }
 
-  /// Matches names, tags and caption text; `#tag` matches that tag only.
   Future<List<DriveItem>> search(String query) async {
     final q = query.trim();
     if (q.isEmpty) return const [];
@@ -410,7 +386,6 @@ CREATE TABLE items(
     ));
   }
 
-  /// Files of the given categories, newest first (the Photos tab).
   Future<List<DriveItem>> filesOf(Set<FileCategory> categories) async {
     final exts = {
       for (final row in await (await _db)
@@ -455,7 +430,6 @@ CREATE TABLE items(
     );
   }
 
-  /// Forgets everything, e.g. after signing out.
   Future<void> clear() async {
     final db = await _db;
     await db.delete('items');

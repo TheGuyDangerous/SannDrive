@@ -18,14 +18,12 @@ final uploadQueueProvider =
   );
 });
 
-/// A file to upload and the drive folder it goes into.
 class UploadRequest {
   final String path;
   final String? folderId;
   const UploadRequest(this.path, {this.folderId});
 }
 
-/// Telegram's per-file limit with Premium (2 GB without).
 const maxUploadBytes = 4000 * 1024 * 1024;
 
 class _Canceled {
@@ -70,7 +68,6 @@ class UploadQueue extends StateNotifier<List<UploadTask>> {
     return left.isNegative ? Duration.zero : left;
   }
 
-  /// Queues files for the drive folder [parentId] (null = My Drive).
   void addFiles(List<String> paths, {String? parentId}) =>
       add([for (final p in paths) UploadRequest(p, folderId: parentId)]);
 
@@ -92,7 +89,6 @@ class UploadQueue extends StateNotifier<List<UploadTask>> {
       sizeBytes: size,
       parentId: r.folderId,
     );
-    // Telegram rejects these outright; say why instead of trying.
     if (size == 0) {
       return task.copyWith(
           status: UploadStatus.failed,

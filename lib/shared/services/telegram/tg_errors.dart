@@ -1,7 +1,6 @@
 import 'tg_client.dart';
 import 'tdlib_client.dart' show floodWaitSeconds;
 
-/// "45 seconds", "3 minutes", "2 h 5 min".
 String formatWait(int seconds) {
   if (seconds < 60) return '$seconds second${seconds == 1 ? '' : 's'}';
   final minutes = (seconds / 60).ceil();
@@ -11,8 +10,6 @@ String formatWait(int seconds) {
   return rest == 0 ? '$hours h' : '$hours h $rest min';
 }
 
-/// A message for the login screens; never shows raw TDLib text for the
-/// errors people actually hit.
 String describeAuthError(Object error) {
   if (error is FloodWaitException) {
     return 'Too many attempts. Telegram asks you to wait '

@@ -54,12 +54,9 @@ class _SetupMessage extends StatelessWidget {
   }
 }
 
-/// Shown by builds compiled without TG_API_ID / TG_API_HASH.
 class NoCredentialsScreen extends StatelessWidget {
   const NoCredentialsScreen({super.key, this.forWeb = kIsWeb});
 
-  /// The web app: visitors can't download another build, they wait for the
-  /// site to be redeployed with credentials.
   final bool forWeb;
 
   @override
@@ -91,8 +88,6 @@ class NoCredentialsScreen extends StatelessWidget {
   }
 }
 
-/// Shown when the TDLib native library isn't bundled for this platform, or
-/// on the web when the browser can't run tdweb.
 class EngineUnavailableScreen extends StatelessWidget {
   const EngineUnavailableScreen({super.key, this.forWeb = kIsWeb});
 

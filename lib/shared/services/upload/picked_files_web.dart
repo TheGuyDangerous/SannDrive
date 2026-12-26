@@ -16,8 +16,6 @@ String _register(String name, int size) {
   return key;
 }
 
-/// Opens the browser's file picker. Each picked file is registered with the
-/// tdweb bridge and comes back as a [browserFilePath] for the upload queue.
 Future<List<String>> pickUploadPaths() {
   final done = Completer<List<String>>();
   final input = web.HTMLInputElement()
@@ -48,14 +46,11 @@ Future<List<String>> pickUploadPaths() {
     }).toJS,
   );
   input.addEventListener('cancel', ((web.Event _) => finish(const [])).toJS);
-  // Some mobile browsers only open pickers that are in the document.
   web.document.body?.append(input);
   input.click();
   return done.future;
 }
 
-/// Registers files dropped onto the page (desktop_drop hands out object
-/// URLs) and returns their [browserFilePath]s.
 Future<List<String>> droppedUploadPaths(DropDoneDetails detail) async {
   final paths = <String>[];
   for (final f in detail.files) {
@@ -63,14 +58,11 @@ Future<List<String>> droppedUploadPaths(DropDoneDetails detail) async {
       final key = _register(f.name, await f.length());
       await putBrowserObjectUrl(key, f.path);
       paths.add(browserFilePath(key, f.name));
-    } catch (_) {
-      // A dropped folder or an unreadable file: skip it.
-    }
+    } catch (_) {}
   }
   return paths;
 }
 
-/// Size in bytes of a file from [pickUploadPaths] or [droppedUploadPaths].
 int localFileSize(String path) {
   final picked = parseBrowserFilePath(path);
   return picked == null ? 0 : _sizes[picked.key] ?? 0;

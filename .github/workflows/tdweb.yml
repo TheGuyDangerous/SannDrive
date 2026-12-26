@@ -1,10 +1,5 @@
 name: tdweb
 
-# Builds TDLib for the browser (tdweb) from the sources pinned in
-# tool/tdweb/tdweb.lock and uploads it as the "tdweb" artifact. web/tdweb/
-# vendors that artifact; to bump TDLib, change the lock, let this run, and
-# copy the artifact into web/tdweb/.
-
 on:
   pull_request:
     paths:
@@ -68,8 +63,6 @@ jobs:
           else
             echo "::notice::This build differs from web/tdweb; copy the tdweb artifact there if the lock changed"
           fi
-      # Saved even when the wrapper step fails, so a retry skips the long
-      # TDLib compile.
       - name: Save TDLib wasm
         if: always() && steps.wasm-cache.outputs.cache-hit != 'true' && hashFiles('build/tdweb-work/prebuilt/lock.sha256') != ''
         uses: actions/cache/save@v6

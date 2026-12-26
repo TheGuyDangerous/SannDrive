@@ -4,11 +4,9 @@ import '../td_transport.dart';
 import 'tdweb_js.dart';
 import 'tdweb_transport.dart';
 
-/// The object web/sanndrive_tdweb.js puts on `window`.
 @JS('sannTdweb')
 external _SannTdweb? get _sannTdweb;
 
-/// tdweb's UMD bundle (web/tdweb/tdweb.js), loaded by index.html.
 @JS('tdweb')
 external JSObject? get _tdwebBundle;
 
@@ -32,8 +30,6 @@ extension type _SannTdweb._(JSObject _) implements JSObject {
   external JSPromise<JSAny?> putObjectUrl(JSString key, JSString url);
 }
 
-/// Whether this page can run tdweb: the bridge and tdweb.js are loaded and
-/// the browser has WebAssembly, workers and IndexedDB.
 bool tdwebSupported() =>
     _sannTdweb != null &&
     _tdwebBundle != null &&
@@ -41,7 +37,6 @@ bool tdwebSupported() =>
     _worker != null &&
     _indexedDb != null;
 
-/// [TdwebJs] backed by web/sanndrive_tdweb.js in this page.
 class BrowserTdwebJs implements TdwebJs {
   BrowserTdwebJs({this.scriptUrl = 'tdweb/tdweb.js'});
 
@@ -71,13 +66,9 @@ class BrowserTdwebJs implements TdwebJs {
       _shim.wipe(instanceName.toJS).toDart;
 }
 
-/// Registers a picked browser `File` so it can be uploaded through a
-/// [browserFilePath] made from [key].
 void putBrowserBlob(String key, JSObject blob) =>
     _sannTdweb?.putBlob(key.toJS, blob);
 
-/// Registers the Blob behind an object URL (as drag and drop hands out)
-/// under [key].
 Future<void> putBrowserObjectUrl(String key, String url) async {
   final shim = _sannTdweb;
   if (shim == null) throw StateError('sanndrive_tdweb.js is not loaded');
@@ -86,8 +77,6 @@ Future<void> putBrowserObjectUrl(String key, String url) async {
 
 TdwebTransport? _shared;
 
-/// Entry point used through `td_transport_loader.dart` on the web: one
-/// transport per page, or null when the browser can't run tdweb.
 TdTransport? openTdTransport() {
   final existing = _shared;
   if (existing != null) return existing;

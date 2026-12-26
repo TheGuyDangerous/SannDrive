@@ -17,15 +17,12 @@ import 'fake_tdlib.dart';
 const testCredentials =
     TgCredentials(apiId: 4242, apiHash: '0123456789abcdef0123456789abcdef');
 
-/// A real drive index in memory. The FFI factory without an isolate keeps
-/// SQLite inside the fake-async zone of testWidgets.
 DriveIndex testIndex() {
   sqfliteFfiInit();
   return DriveIndex(
       factory: databaseFactoryFfiNoIsolate, dbPath: inMemoryDatabasePath);
 }
 
-/// Pumps the whole app over a [FakeTdlib], with an in-memory drive index.
 Future<void> pumpApp(
   WidgetTester tester, {
   FakeTdlib? tdlib,
@@ -54,8 +51,6 @@ Future<void> pumpApp(
   await settle(tester);
 }
 
-/// Lets microtasks, streams and the 300 ms screen transitions run without
-/// waiting for infinite animations (spinners) to stop.
 Future<void> settle(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 100));

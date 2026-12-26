@@ -25,7 +25,6 @@ void main() {
     client.savedMessagesChanges.listen(changes.add);
     await client.start();
     await waitUntil(() => client.authState is AuthReady);
-    // The client learns the Saved Messages chat right after Ready.
     await waitUntil(() => td.sent('createPrivateChat').isNotEmpty);
   });
 
@@ -113,7 +112,6 @@ void main() {
       expect(td.saved.containsKey(done.file.messageId), isTrue,
           reason: 'the final (not the temporary) message id is reported');
       expect(done.file.caption, '#sanndrive report.pdf');
-      // The pending message is not announced as a remote change.
       expect(changes, isEmpty);
     });
 

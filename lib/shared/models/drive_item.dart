@@ -1,8 +1,3 @@
-/// A file or folder of the drive.
-///
-/// Files are Saved Messages (`id` = `tg-<message id>`); folders are derived
-/// from the folder paths in their captions (`id` = `dir:<path>`), or created
-/// empty on this device ([pinned]).
 class DriveItem {
   final String id;
   final String name;
@@ -13,14 +8,11 @@ class DriveItem {
   final String? parentId;
   final int? tgMessageId;
 
-  /// The raw Telegram caption of a file.
   final String? caption;
   final List<String> tags;
 
-  /// A downloaded copy inside TDLib's files directory.
   final String? localPath;
 
-  /// A folder the user created here; kept even while it has no files.
   final bool pinned;
 
   const DriveItem({
@@ -69,11 +61,9 @@ String extOf(String name) {
 
 const _folderPrefix = 'dir:';
 
-/// The id of the folder at [path]; null for the root.
 String? folderIdOf(List<String> path) =>
     path.isEmpty ? null : '$_folderPrefix${path.join('/')}';
 
-/// The path of the folder [folderId]; empty for the root.
 List<String> folderPathOf(String? folderId) {
   if (folderId == null || !folderId.startsWith(_folderPrefix)) return const [];
   return [

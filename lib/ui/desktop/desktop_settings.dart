@@ -12,7 +12,6 @@ Future<void> showDesktopSettings(BuildContext context) => showDialog<void>(
       builder: (_) => const DesktopSettingsDialog(),
     );
 
-/// Account, app credentials (advanced) and sign-out for the desktop layout.
 class DesktopSettingsDialog extends ConsumerWidget {
   const DesktopSettingsDialog({super.key});
 

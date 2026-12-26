@@ -28,7 +28,6 @@ class SannDriveApp extends StatelessWidget {
   }
 }
 
-/// Routes by setup (credentials + TDLib), then by Telegram login state.
 class RootGate extends ConsumerWidget {
   const RootGate({super.key});
 
@@ -57,8 +56,6 @@ class _AuthGate extends ConsumerStatefulWidget {
 }
 
 class _AuthGateState extends ConsumerState<_AuthGate> {
-  // Until TDLib reports a first real state, a returning user would see the
-  // login card flash before their drive; show the splash instead.
   bool _settled = false;
 
   @override
