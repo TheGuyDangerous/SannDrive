@@ -9,8 +9,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../support/app_harness.dart';
 import '../support/fake_tdlib.dart';
 
-/// Pumps [screen] on an iPhone-sized viewport, the main audience of the web
-/// app (https://drive.sannnidhya.in).
 Future<void> pumpOnPhone(WidgetTester tester, Widget screen) async {
   SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = const Size(1170, 2532);
@@ -36,7 +34,6 @@ void main() {
     expect(find.textContaining('download'), findsNothing);
     expect(tester.takeException(), isNull);
 
-    // The advanced override works the same as in the apps.
     await tester.tap(find.text('Advanced: use your own api_id / api_hash'));
     await settle(tester);
     expect(find.byKey(const ValueKey('api-id-field')), findsOneWidget);

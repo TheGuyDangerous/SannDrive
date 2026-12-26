@@ -19,7 +19,6 @@ class DriveCrumb {
   const DriveCrumb({required this.id, required this.name});
 }
 
-/// A drive operation that failed, with a message for the user.
 class DriveException implements Exception {
   final String message;
   const DriveException(this.message);
@@ -44,8 +43,6 @@ List<DriveItem> sortDriveItems(
   return sorted;
 }
 
-/// The drive entry for a Saved Messages file: its name, folder and tags
-/// come from the caption, the rest from the message.
 DriveItem driveItemFromSavedFile(SavedFile file) {
   final caption = DriveCaption.parse(file.caption);
   final named = caption.name?.trim() ?? '';
@@ -64,11 +61,9 @@ DriveItem driveItemFromSavedFile(SavedFile file) {
   );
 }
 
-/// The caption a file gets when uploaded into [folder].
 String uploadCaption(String fileName, List<String> folder) =>
     DriveCaption(name: fileName, folder: folder).format();
 
-/// Checks a folder name typed by the user; returns an error or null.
 String? validateFolderName(String name) {
   final t = name.trim();
   if (t.isEmpty) return 'Enter a name.';
@@ -88,12 +83,10 @@ class DriveState {
   final bool sortAsc;
   final bool loading;
 
-  /// A full sync with Telegram is running.
   final bool syncing;
   final String? syncError;
   final DateTime? lastSynced;
 
-  /// A multi-step change in progress ("Moving 3 of 12…").
   final String? activity;
 
   const DriveState({
@@ -162,7 +155,6 @@ final driveIndexProvider = Provider<DriveIndex>((ref) {
   return index;
 });
 
-/// File counts and sizes from the drive index, refreshed with the drive.
 final storageStatsProvider = FutureProvider<StorageStats>((ref) {
   ref.watch(driveControllerProvider);
   return ref.watch(driveIndexProvider).stats();
@@ -176,10 +168,6 @@ final driveControllerProvider =
   );
 });
 
-/// The drive on top of Saved Messages: keeps the SQLite index in step with
-/// Telegram (full sync on sign-in, live updates after) and turns drive
-/// actions into Telegram changes (captions for names, folders and tags;
-/// deleting messages for deletes).
 class DriveController extends StateNotifier<DriveState> {
   DriveController(
     this._index,
@@ -198,11 +186,8 @@ class DriveController extends StateNotifier<DriveState> {
   final DriveIndex _index;
   final TgClient _client;
 
-  /// Pause between caption edits of a multi-file change, to stay well
-  /// inside Telegram's limits.
   final Duration editGap;
 
-  /// Longest FLOOD_WAIT that is waited out instead of failing.
   final Duration maxFloodWait;
 
   late final StreamSubscription<SavedMessagesChange> _changes;
@@ -212,7 +197,6 @@ class DriveController extends StateNotifier<DriveState> {
   Future<void> _refresh() async {
     if (!mounted) return;
     var stack = state.stack;
-    // The open folder may have disappeared (moved or deleted elsewhere).
     while (stack.length > 1 && await _index.item(stack.last.id!) == null) {
       stack = stack.sublist(0, stack.length - 1);
     }
@@ -235,7 +219,6 @@ class DriveController extends StateNotifier<DriveState> {
     );
   }
 
-  /// Re-reads Saved Messages and makes the index match it.
   Future<void> sync() =>
       _syncing ??= _sync().whenComplete(() => _syncing = null);
 
@@ -269,12 +252,8 @@ class DriveController extends StateNotifier<DriveState> {
           await _index.removeMessages(messageIds);
       }
       await _refresh();
-    } catch (_) {
-      // The index is closing (signed out); the next sync rebuilds it.
-    }
+    } catch (_) {}
   }
-
-  // ---- Navigation -----------------------------------------------------------
 
   Future<void> open(String folderId) async {
     final item = await _index.item(folderId);
@@ -331,13 +310,8 @@ class DriveController extends StateNotifier<DriveState> {
     state = state.copyWith(results: results);
   }
 
-  /// All folders, for the move dialog.
   Future<List<DriveItem>> folders() => _index.folders();
 
-  // ---- Changes --------------------------------------------------------------
-
-  /// Creates an empty folder in the open folder. It lives on this device
-  /// until a file is put in it (Telegram has no empty folders).
   Future<void> createFolder(String name) async {
     final error = validateFolderName(name);
     if (error != null) throw DriveException(error);
@@ -345,7 +319,6 @@ class DriveController extends StateNotifier<DriveState> {
     await _refresh();
   }
 
-  /// A finished upload.
   Future<void> addUploaded(SavedFile file) async {
     await _index.upsertFiles([driveItemFromSavedFile(file)]);
     await _refresh();
@@ -372,7 +345,6 @@ class DriveController extends StateNotifier<DriveState> {
     await _refresh();
   }
 
-  /// Moves files and folders into [targetFolderId] (null = My Drive).
   Future<void> move(List<DriveItem> items, String? targetFolderId) async {
     final target = folderPathOf(targetFolderId);
     final edits = <(DriveItem, DriveCaption)>[];
@@ -398,8 +370,6 @@ class DriveController extends StateNotifier<DriveState> {
     await _refresh();
   }
 
-  /// Deletes files (their messages, on every device) and folders with
-  /// everything inside them.
   Future<void> delete(List<DriveItem> items) async {
     final messageIds = <int>{};
     final folders = <String>[];
@@ -463,8 +433,6 @@ class DriveController extends StateNotifier<DriveState> {
     return true;
   }
 
-  /// Writes new captions one message at a time, keeping the index updated
-  /// after each, so a failure halfway leaves both sides consistent.
   Future<void> _editCaptions(List<(DriveItem, DriveCaption)> edits,
       {required String verb}) async {
     final todo = [
@@ -522,7 +490,6 @@ class DriveController extends StateNotifier<DriveState> {
   }
 }
 
-/// A short reason for a failed drive action.
 String describeDriveError(Object error) {
   if (error is DriveException) return error.message;
   if (error is FloodWaitException) {

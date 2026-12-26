@@ -1,17 +1,5 @@
 name: web
 
-# Tests and builds the web version, and deploys it to Vercel
-# (https://drive.sannnidhya.in) on pushes to main.
-#
-# Repository secrets:
-#   TG_API_ID, TG_API_HASH   Telegram app credentials from my.telegram.org,
-#                            compiled into main builds. Without them the site
-#                            shows its "no Telegram app credentials" screen.
-#   VERCEL_TOKEN             Vercel access token (vercel.com/account/tokens).
-#   VERCEL_ORG_ID            Vercel team id of the sanndrive-web project.
-#   VERCEL_PROJECT_ID        Project id of sanndrive-web.
-# Deployment is skipped, not failed, while any Vercel secret is missing.
-
 on:
   pull_request:
   push:
@@ -45,8 +33,6 @@ jobs:
       - name: Check vendored web assets
         run: |
           tool/tdweb/verify.sh web/tdweb
-          # web/sqlite3.wasm must come from the same sqlite3.dart release as
-          # the sqlite3 package in pubspec.lock.
           locked="$(awk '/^  sqlite3:$/{f=1} f&&/version:/{gsub(/"/,"",$2); print $2; exit}' pubspec.lock)"
           if [ "$locked" != "2.9.4" ]; then
             echo "::error::pubspec.lock has sqlite3 $locked; refresh web/sqlite3.wasm from the sqlite3-$locked release"
@@ -59,12 +45,9 @@ jobs:
         run: node --test 'test/js/*_test.mjs'
       - name: Build
         env:
-          # Credentials only go into builds of main, which are deployed.
           TG_API_ID: ${{ github.event_name != 'pull_request' && secrets.TG_API_ID || '' }}
           TG_API_HASH: ${{ github.event_name != 'pull_request' && secrets.TG_API_HASH || '' }}
         run: |
-          # iconsax 0.0.8 declares an icon at codepoint 0, which the icon
-          # tree shaker rejects, so the icon fonts ship whole.
           args=(--release --base-href / --no-tree-shake-icons)
           if [ -n "$TG_API_ID" ] && [ -n "$TG_API_HASH" ]; then
             args+=(--dart-define=TG_API_ID="$TG_API_ID" --dart-define=TG_API_HASH="$TG_API_HASH")

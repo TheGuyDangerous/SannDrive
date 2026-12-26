@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sanndrive/shared/services/telegram/tdlib_environment.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// In-memory secure storage that can be made to fail or to drop writes.
 class FakeSecretStore implements SecretStore {
   final values = <String, String>{};
   bool failing = false;

@@ -15,8 +15,6 @@ import 'setup_controller.dart';
 final tdlibEnvironmentProvider =
     Provider<TdlibEnvironment>((ref) => AppTdlibEnvironment());
 
-/// The signed-in (or signing-in) Telegram account. Only available once
-/// [setupControllerProvider] is [SetupStage.ready].
 final tgClientProvider = Provider<TgClient>((ref) {
   final (stage, creds) = ref
       .watch(setupControllerProvider.select((s) => (s.stage, s.credentials)));
@@ -38,7 +36,6 @@ final authControllerProvider =
   return AuthController(
     ref.watch(tgClientProvider),
     onSignedOut: () async {
-      // The next account must not see this one's files or uploads.
       await ref.read(driveIndexProvider).clear();
       ref.invalidate(driveControllerProvider);
       ref.invalidate(uploadQueueProvider);
@@ -48,7 +45,6 @@ final authControllerProvider =
   );
 });
 
-/// Keeps digits and a leading plus; null unless it can be a phone number.
 String? normalizePhoneNumber(String input) {
   final trimmed = input.trim();
   final digits = trimmed.replaceAll(RegExp(r'\D'), '');
@@ -62,13 +58,10 @@ class AuthViewState {
   final bool busy;
   final String? error;
 
-  /// The number the code was requested for.
   final String phone;
 
-  /// The user went back from the code step to type another number.
   final bool editingPhone;
 
-  /// When a new code may be requested; null when it can't be.
   final DateTime? resendAvailableAt;
 
   final TgUser? user;
@@ -110,7 +103,6 @@ class AuthViewState {
   }
 }
 
-/// Drives the login screens from TDLib's authorization states.
 class AuthController extends StateNotifier<AuthViewState> {
   AuthController(
     this._client, {
@@ -166,9 +158,7 @@ class AuthController extends StateNotifier<AuthViewState> {
     try {
       final me = await _client.getMe();
       if (mounted) state = state.copyWith(user: me);
-    } catch (_) {
-      // The profile is cosmetic; the drive works without it.
-    }
+    } catch (_) {}
     await _onSignedIn?.call(_client);
   }
 
@@ -184,7 +174,6 @@ class AuthController extends StateNotifier<AuthViewState> {
     if (ok && mounted) state = state.copyWith(editingPhone: false);
   }
 
-  /// Back from the code step to enter a different number.
   void editPhone() =>
       state = state.copyWith(editingPhone: true, clearError: true);
 
@@ -219,13 +208,10 @@ class AuthController extends StateNotifier<AuthViewState> {
     await _run(() => _client.checkEmailCode(trimmed));
   }
 
-  /// Tries to start TDLib again after [AuthFailed].
   Future<void> retry() => _run(_client.start);
 
   Future<void> logOut() => _run(_client.logOut);
 
-  /// Logs out and waits until Telegram is back at the phone-number step, so
-  /// the client can be replaced safely afterwards.
   Future<bool> logOutAndWait(
       {Duration timeout = const Duration(seconds: 30)}) async {
     if (_client.authState is! AuthReady) return true;

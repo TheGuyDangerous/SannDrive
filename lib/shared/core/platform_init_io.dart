@@ -4,8 +4,6 @@ import 'package:window_manager/window_manager.dart';
 
 import 'form_factor.dart';
 
-/// Native start-up: the local index database (sqflite over FFI on
-/// desktop) and the desktop window.
 Future<void> initPlatform() async {
   if (isDesktopPlatform) {
     sqfliteFfiInit();

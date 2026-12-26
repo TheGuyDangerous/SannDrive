@@ -36,7 +36,6 @@ void main() {
       expect(find.text('notes.txt'), findsOneWidget);
       expect(find.text('not a file'), findsNothing);
 
-      // Select the folder and open it with Enter.
       await tester.tap(find.text('IDs'));
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);

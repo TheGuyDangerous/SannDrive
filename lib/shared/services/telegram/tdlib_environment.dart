@@ -12,20 +12,12 @@ import '../../core/env.dart';
 import 'td_transport_loader.dart';
 import 'tdweb/tdweb_transport.dart';
 
-/// Where TDLib keeps its data and how the app describes itself to Telegram.
 abstract interface class TdlibEnvironment {
   Future<String> databaseDirectory();
   Future<String> filesDirectory();
 
-  /// The base64 database encryption key.
-  ///
-  /// Throws [DatabaseKeyUnavailable] when the key exists but the system
-  /// keychain refuses to hand it out right now, and
-  /// [SecureStorageUnavailable] when no key can be stored at all.
   Future<String> databaseKey();
 
-  /// Deletes TDLib's database and files (used when the database can no
-  /// longer be decrypted). The Telegram session must be logged in again.
   Future<void> wipeDatabase();
 
   String get deviceModel;
@@ -43,9 +35,6 @@ class DatabaseKeyUnavailable implements Exception {
       'Couldn\'t read SannDrive\'s encryption key from the system keychain.';
 }
 
-/// The system keychain can't keep a key at all (none set up, locked, or
-/// refusing this app). SannDrive then says so instead of quietly keeping the
-/// Telegram session in an unencrypted database.
 class SecureStorageUnavailable extends DatabaseKeyUnavailable {
   const SecureStorageUnavailable(super.cause);
 
@@ -57,8 +46,6 @@ class SecureStorageUnavailable extends DatabaseKeyUnavailable {
       'such as GNOME Keyring), then try again.';
 }
 
-/// Minimal key-value view of the platform secure storage, so the key logic
-/// can be tested without platform channels.
 abstract interface class SecretStore {
   Future<String?> read(String key);
   Future<void> write(String key, String value);
@@ -67,9 +54,6 @@ abstract interface class SecretStore {
 class PlatformSecretStore implements SecretStore {
   const PlatformSecretStore([this._storage = defaultStorage]);
 
-  /// macOS uses the login keychain, not the data protection keychain: the
-  /// latter needs the keychain-access-groups entitlement, which only apps
-  /// signed by a development team may carry, and the DMG is ad-hoc signed.
   static const defaultStorage = FlutterSecureStorage(
     mOptions: MacOsOptions(usesDataProtectionKeychain: false),
   );
@@ -84,9 +68,6 @@ class PlatformSecretStore implements SecretStore {
       _storage.write(key: key, value: value);
 }
 
-/// Creates and keeps TDLib's `database_encryption_key` in the platform
-/// secure storage (Keychain, Android Keystore, Windows Credential Manager,
-/// libsecret).
 class DatabaseKeyStore {
   DatabaseKeyStore(this._secrets, {Random? random})
       : _random = random ?? Random.secure();
@@ -96,8 +77,6 @@ class DatabaseKeyStore {
 
   static const secretName = 'sanndrive.tdlib_database_key';
 
-  /// Set once a key has been stored, so a keychain that is merely locked is
-  /// not mistaken for one that never had a key (which would reset TDLib).
   static const storedFlag = 'tdlib_key_in_secure_storage';
 
   Future<String> load() async {
@@ -125,8 +104,6 @@ class DatabaseKeyStore {
     } catch (e) {
       throw SecureStorageUnavailable(e);
     }
-    // Some keychains report success without persisting (for example the
-    // macOS data protection keychain without its entitlement).
     if (stored != fresh) {
       throw SecureStorageUnavailable(
           StateError('the keychain did not keep the key'));
@@ -136,8 +113,6 @@ class DatabaseKeyStore {
   }
 }
 
-/// The real environment: app-support directories, secure storage and the
-/// current platform.
 class AppTdlibEnvironment implements TdlibEnvironment {
   AppTdlibEnvironment({DatabaseKeyStore? keys})
       : _keys = keys ?? DatabaseKeyStore(const PlatformSecretStore());
@@ -145,8 +120,6 @@ class AppTdlibEnvironment implements TdlibEnvironment {
   final DatabaseKeyStore _keys;
   Future<String>? _root;
 
-  // In the browser tdweb replaces both directories with its own IndexedDB
-  // file systems, so any name will do.
   Future<String> _rootDir() => _root ??= kIsWeb
       ? Future.value('')
       : getApplicationSupportDirectory().then((dir) => dir.path);

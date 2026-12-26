@@ -1,5 +1,3 @@
-// Tests for web/sanndrive_tdweb.js against a fake tdweb, no browser needed.
-// Run with: node --test 'test/js/*_test.mjs'
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -10,8 +8,6 @@ const shimSource = readFileSync(
   'utf8'
 );
 
-// Behaves like tdweb's TdClient: send() resolves with the answer or rejects
-// with a TDLib error, and adds its own "@extra" to queries without one.
 class FakeTdClient {
   static instances = [];
 
@@ -223,7 +219,6 @@ test('picked-file paths become inputFileBlob with the registered Blob', async ()
   assert.equal(content.document['@type'], 'inputFileBlob');
   assert.equal(content.document.name, 'My notes.txt');
   assert.equal(content.document.data, file);
-  // Objects from the shim's context have its prototypes; compare as JSON.
   assert.deepEqual(JSON.parse(JSON.stringify(content.thumbnail)), {
     '@type': 'inputFileLocal',
     path: '/not/a/picked/file',
@@ -284,7 +279,6 @@ test('saveFile reads the file and offers it as a browser download', async () => 
   assert.deepEqual(g.urls.created, [data]);
   assert.deepEqual(document.clicks, [{ href: 'blob:fake/1', download: 'Report.pdf' }]);
   assert.equal(document.appended[0].removed, true);
-  // The object URL is revoked later, not before the browser reads it.
   assert.deepEqual(g.urls.revoked, []);
   g.timers[0].fn();
   assert.deepEqual(g.urls.revoked, ['blob:fake/1']);

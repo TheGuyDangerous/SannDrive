@@ -1,5 +1,4 @@
 #define MyAppName "SannDrive"
-; CI passes the release version with ISCC /DMyAppVersion=x.y.z.
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"
 #endif

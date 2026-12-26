@@ -5,7 +5,6 @@ import 'td_transport.dart';
 import 'tdlib_environment.dart';
 import 'tg_client.dart';
 
-/// Converts a TDLib `error` object into the exception SannDrive throws.
 Exception tdErrorToException(Map<String, dynamic> err) {
   final code = (err['code'] as num?)?.toInt() ?? 0;
   final message = err['message'] as String? ?? 'Unknown Telegram error';
@@ -14,8 +13,6 @@ Exception tdErrorToException(Map<String, dynamic> err) {
   return TgError(code, message);
 }
 
-/// The wait of a rate-limit error: TDLib reports `429 Too Many Requests:
-/// retry after N`; raw MTProto errors look like `FLOOD_WAIT_N`.
 int? floodWaitSeconds(int code, String message) {
   if (code == 429) {
     final m = RegExp(r'retry after (\d+)').firstMatch(message);
@@ -65,8 +62,6 @@ AuthCodeInfo parseCodeInfo(Object? json) {
   );
 }
 
-/// Maps a TDLib `AuthorizationState` onto [TgAuthState]. Returns null for the
-/// internal states the client handles itself (parameters, closing, closed).
 TgAuthState? parseAuthorizationState(Map<String, dynamic> state) {
   String text(String key) => state[key] is String ? state[key] as String : '';
   return switch (state['@type']) {
@@ -125,8 +120,6 @@ String _extFromMime(String mime, String fallback) {
   };
 }
 
-/// Reads a Saved Messages message into a [SavedFile]; null for messages
-/// without a file (text, stickers, polls, ...).
 SavedFile? savedFileFromMessage(Map<String, dynamic> message) {
   final content = message['content'];
   if (content is! Map<String, dynamic>) return null;
@@ -227,7 +220,6 @@ SavedFile? savedFileFromMessage(Map<String, dynamic> message) {
   );
 }
 
-/// Saved Messages filters that together cover every file-like message.
 const savedFileFilters = [
   'searchMessagesFilterDocument',
   'searchMessagesFilterPhotoAndVideo',
@@ -258,10 +250,6 @@ class _Download {
   bool get open => !controller.isClosed && !finished;
 }
 
-/// [TgClient] on top of TDLib's JSON interface.
-///
-/// One instance owns one TDLib client at a time; after a logout (or a
-/// database reset) it transparently opens a fresh one.
 class TdlibClient implements TgClient {
   TdlibClient({
     required TdTransport transport,
@@ -275,8 +263,6 @@ class TdlibClient implements TgClient {
   final TdTransport _transport;
   final TdlibEnvironment _env;
 
-  /// Pause between attempts while a previous client still holds the
-  /// database lock.
   final Duration retryDelay;
 
   final _authStates = StreamController<TgAuthState>.broadcast();
@@ -324,7 +310,6 @@ class TdlibClient implements TgClient {
 
   void _open() {
     _clientId = _transport.createClientId();
-    // TDLib starts sending updates once the client received any request.
     _transport.send(_clientId, {'@type': 'getOption', 'name': 'version'});
   }
 
@@ -379,8 +364,6 @@ class TdlibClient implements TgClient {
         final parsed = parseAuthorizationState(state);
         if (parsed == null) return;
         _setAuth(parsed);
-        // Learn the Saved Messages chat early so live updates can be
-        // filtered to it.
         if (parsed is AuthReady) {
           unawaited(_savedMessagesChatId()
               .then<void>((_) {}, onError: (Object _) {}));
@@ -418,7 +401,6 @@ class TdlibClient implements TgClient {
           await _recoverDatabase(key, databaseDir, filesDir);
           return;
         }
-        // A client we just replaced may still be releasing the database.
         if (_isLocked(e) && attempt < 20) {
           await Future<void>.delayed(retryDelay);
           continue;
@@ -462,10 +444,6 @@ class TdlibClient implements TgClient {
     return m.contains('lock') || m.contains('in use');
   }
 
-  // The database doesn't open with the stored key. A database from before
-  // keys existed is unencrypted: open it without a key and encrypt it with
-  // the new one. Otherwise the key is gone and the only way forward is a
-  // fresh database (and a new login).
   Future<void> _recoverDatabase(
       String key, String databaseDir, String filesDir) async {
     if (key.isNotEmpty) {
@@ -507,9 +485,7 @@ class TdlibClient implements TgClient {
       _wiped = true;
       try {
         await _env.wipeDatabase();
-      } catch (_) {
-        // A leftover file only means the next open fails and reports it.
-      }
+      } catch (_) {}
     }
     if (_disposed) return;
     _open();
@@ -592,8 +568,6 @@ class TdlibClient implements TgClient {
   bool _isSavedChat(Object? chatId) =>
       chatId is num && chatId.toInt() == _savedMessagesChat;
 
-  // ---- Live changes -------------------------------------------------------
-
   @override
   Stream<SavedMessagesChange> get savedMessagesChanges => _changes.stream;
 
@@ -603,8 +577,6 @@ class TdlibClient implements TgClient {
 
   void _onNewMessage(Map<String, dynamic> message) {
     if (!_isSavedChat(message['chat_id'])) return;
-    // Our own uploads arrive here while still sending; they are reported
-    // through their upload stream once Telegram has them.
     if (message['sending_state'] != null) return;
     final file = savedFileFromMessage(message);
     if (file != null) _emitChange(SavedFileChanged(file));
@@ -621,14 +593,11 @@ class TdlibClient implements TgClient {
       });
       final file = savedFileFromMessage(message);
       if (file != null) _emitChange(SavedFileChanged(file));
-    } catch (_) {
-      // Gone again or unreachable; the next full sync settles it.
-    }
+    } catch (_) {}
   }
 
   void _onDeleteMessages(Map<String, dynamic> event) {
     if (!_isSavedChat(event['chat_id'])) return;
-    // Messages merely evicted from TDLib's cache are still in Telegram.
     if (event['is_permanent'] != true || event['from_cache'] == true) return;
     final ids = event['message_ids'];
     if (ids is! List) return;
@@ -637,8 +606,6 @@ class TdlibClient implements TgClient {
         if (id is num) id.toInt()
     ]));
   }
-
-  // ---- Listing --------------------------------------------------------------
 
   @override
   Future<List<SavedFile>> listSavedFiles() async {
@@ -670,8 +637,6 @@ class TdlibClient implements TgClient {
     return byId.values.toList();
   }
 
-  // ---- Upload ---------------------------------------------------------------
-
   @override
   Stream<UploadEvent> uploadFile(String path, {required String caption}) {
     late final _Upload upload;
@@ -692,7 +657,6 @@ class TdlibClient implements TgClient {
         'input_message_content': {
           '@type': 'inputMessageDocument',
           'document': {'@type': 'inputFileLocal', 'path': path},
-          // Keep every file a plain document, byte for byte.
           'disable_content_type_detection': true,
           'caption': {'@type': 'formattedText', 'text': caption},
         },
@@ -735,7 +699,6 @@ class TdlibClient implements TgClient {
     final fileId = upload.fileId;
     if (fileId != null) _uploadsByFile.remove(fileId);
     final chatId = _savedMessagesChat;
-    // Deleting the message that is still being sent stops its upload.
     if (messageId != null && chatId != null) _deletePending(chatId, messageId);
   }
 
@@ -769,8 +732,6 @@ class TdlibClient implements TgClient {
         ? tdErrorToException(err)
         : const TgError(0, 'Upload failed'));
     upload.controller.close();
-    // A failed message would linger in the chat; the queue sends it again
-    // on retry.
     final message = event['message'];
     final chatId = _savedMessagesChat;
     final id = message is Map ? (message['id'] as num?)?.toInt() : null;
@@ -783,8 +744,6 @@ class TdlibClient implements TgClient {
       }).then<void>((_) {}, onError: (Object _) {}));
     }
   }
-
-  // ---- Download -------------------------------------------------------------
 
   @override
   Stream<DownloadEvent> downloadFile(int messageId) {
@@ -883,8 +842,6 @@ class TdlibClient implements TgClient {
       }
     }
   }
-
-  // ---- Edit / delete --------------------------------------------------------
 
   @override
   Future<SavedFile> editCaption(int messageId, String caption) async {

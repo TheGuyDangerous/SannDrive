@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:sanndrive/shared/services/telegram/tg_client.dart';
 
-/// A [TgClient] that does nothing; tests override what they need.
 class FakeTgClient implements TgClient {
   final _states = StreamController<TgAuthState>.broadcast();
   TgAuthState _state = const AuthStarting();

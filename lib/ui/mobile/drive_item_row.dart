@@ -10,7 +10,6 @@ import '../common/drive_actions.dart';
 import '../common/section_card.dart';
 import 'upload_section.dart';
 
-/// The actions of one drive item, as a bottom sheet.
 Future<void> showItemActions(
     BuildContext context, WidgetRef ref, DriveItem item) async {
   final action = await showModalBottomSheet<String>(
@@ -91,7 +90,6 @@ Future<void> showItemActions(
   }
 }
 
-/// A file or folder row on the phone layout.
 class MobileDriveRow extends ConsumerWidget {
   const MobileDriveRow({super.key, required this.item, this.onOpenFolder});
 

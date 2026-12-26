@@ -1,4 +1,3 @@
-/// Broad file kinds used for the storage overview and the Photos tab.
 enum FileCategory { video, audio, image, document, archive, other }
 
 const _byExt = <String, FileCategory>{

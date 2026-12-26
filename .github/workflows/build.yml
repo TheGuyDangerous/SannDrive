@@ -12,15 +12,10 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  # Superseded PR runs are cancelled; runs on main and tags queue instead, so
-  # a release that is being published is never cut off halfway.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Keep in sync with the Flutter version used locally (`flutter --version`).
   FLUTTER_VERSION: 3.44.8
-  # Telegram API credentials are compiled in when the secrets exist; without
-  # them the app asks for an api_id/api_hash on first start.
   TG_API_ID: ${{ secrets.TG_API_ID }}
   TG_API_HASH: ${{ secrets.TG_API_HASH }}
 
@@ -68,9 +63,6 @@ jobs:
       - id: version
         name: Work out the build name and number
         run: |
-          # Tags (v1.2.3) name the build; otherwise the pubspec version does.
-          # The run number only grows, so Android/iOS/macOS builds always
-          # upgrade over the previous one.
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             name="${GITHUB_REF_NAME#v}"
           else
@@ -134,8 +126,6 @@ jobs:
           mkdir -p dist
           for abi in arm64-v8a armeabi-v7a x86_64; do
             apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
-            # Capture first: grep -q would close the pipe early and, with
-            # pipefail, fail the check.
             listing="$(unzip -l "$apk")"
             grep -q "lib/$abi/libtdjson.so" <<<"$listing" || { echo "libtdjson.so missing from $apk"; exit 1; }
             cp "$apk" "dist/SannDrive-android-$abi.apk"
@@ -197,10 +187,6 @@ jobs:
           if-no-files-found: error
 
   apple:
-    # macOS and iOS share one runner: hosted macOS capacity is scarce and a
-    # second queued job is a second chance of "not acquired by a runner".
-    # If it is cancelled that way, use "Re-run failed jobs"; GitHub skips
-    # every job that depends on it, so a fallback job can't take over.
     name: macos + ios
     needs: [analyze, version]
     runs-on: macos-26
@@ -234,7 +220,6 @@ jobs:
           grep -q ' _td_create_client_id$' <<<"$symbols" || { echo "TDLib is not linked into $app"; exit 1; }
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv "$app" 2>&1 | grep -E 'Signature|TeamIdentifier'
-          # A release app holds a Telegram session: no debugger may attach.
           entitlements="$(codesign -d --entitlements - --xml "$app" 2>/dev/null)"
           if grep -q 'com.apple.security.get-task-allow' <<<"$entitlements"; then
             echo "The release app carries com.apple.security.get-task-allow"
@@ -251,7 +236,6 @@ jobs:
           mkdir -p "$staging"
           ditto build/macos/Build/Products/Release/SannDrive.app "$staging/SannDrive.app"
           ln -s /Applications "$staging/Applications"
-          # hdiutil on hosted runners sometimes fails with "Resource busy"; retry.
           for attempt in 1 2 3; do
             hdiutil create -volname SannDrive -srcfolder "$staging" -fs HFS+ -format UDZO -ov SannDrive-macos.dmg && break
             [ "$attempt" = 3 ] && exit 1

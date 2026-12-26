@@ -1,21 +1,3 @@
-/// How SannDrive describes a file inside its Telegram caption, so the drive
-/// can be rebuilt from Saved Messages alone (on any device):
-///
-/// ```text
-/// Anything the user wrote stays on top.
-/// #sanndrive Tax statement 2026.pdf
-/// 📁 Documents/Taxes
-/// #tax #y2026
-/// ```
-///
-/// - `#sanndrive <name>` marks a SannDrive file and carries its display name
-///   (renaming edits this line; the uploaded file keeps its original name).
-/// - `📁 <path>` (or `folder: <path>`) is the folder, segments split by `/`.
-/// - Hashtags after the marker are the file's tags; they stay searchable
-///   and tappable in Telegram itself.
-///
-/// Captions without the marker (files saved from other Telegram apps) are
-/// read as a note plus whatever hashtags they contain, in the root folder.
 class DriveCaption {
   const DriveCaption({
     this.name,
@@ -27,7 +9,6 @@ class DriveCaption {
   static const marker = '#sanndrive';
   static const folderIcon = '📁';
 
-  /// Telegram's default caption limit (premium accounts get more).
   static const maxLength = 1024;
 
   final String? name;
@@ -96,13 +77,11 @@ class DriveCaption {
     ];
   }
 
-  /// Splits `A / B/C` into `[A, B, C]`, dropping empty segments.
   static List<String> parsePath(String path) => [
         for (final s in path.split('/'))
           if (s.trim().isNotEmpty) s.trim()
       ];
 
-  /// Reads user input such as `#tax, 2026 work` into valid tag names.
   static List<String> parseTags(String input) => _dedupe([
         for (final token in input.split(RegExp(r'[\s,]+')))
           if (RegExp(r'^[\p{L}\p{N}_]+$', unicode: true)
@@ -127,8 +106,6 @@ class DriveCaption {
         note: note ?? this.note,
       );
 
-  /// The caption text to store in Telegram. The note is dropped if the
-  /// whole caption wouldn't fit Telegram's limit.
   String format() {
     final block = [
       name == null || name!.isEmpty ? marker : '$marker $name',

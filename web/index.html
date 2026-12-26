@@ -1,10 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <!--
-    Replaced by the value of `flutter build web --base-href`. SannDrive's web
-    build is served from the site root (https://drive.sannnidhya.in/).
-  -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
@@ -13,7 +9,6 @@
   <meta name="description" content="SannDrive: a cloud drive on your Telegram Saved Messages.">
   <meta name="theme-color" content="#111318">
 
-  <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -29,8 +24,6 @@
   </style>
 </head>
 <body>
-  <!-- TDLib in WebAssembly (tdweb/) and SannDrive's bridge to it. tdweb.js
-       is small; its worker and wasm only load when Telegram starts. -->
   <script src="tdweb/tdweb.js"></script>
   <script src="sanndrive_tdweb.js"></script>
   <script src="flutter_bootstrap.js" async></script>

@@ -222,7 +222,6 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
   Future<void> _downloadSelected() async {
     final files = [for (final it in _selectedItems) if (!it.isFolder) it];
     if (files.isEmpty) return;
-    // The browser saves each file as its own download.
     if (files.length == 1 || kIsWeb) {
       for (final f in files) {
         if (!mounted) return;
@@ -642,7 +641,6 @@ class _DesktopHomeState extends ConsumerState<DesktopHome> {
             menuChildren: [
               _menuButton(scheme, Iconsax.document_upload, 'Upload files',
                   onPressed: _pickAndUpload),
-              // Browsers don't hand out folder paths.
               if (!kIsWeb)
                 _menuButton(scheme, Iconsax.folder_open, 'Upload folder',
                     onPressed: () => uploadFolder(context, ref)),

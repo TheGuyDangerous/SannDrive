@@ -17,7 +17,6 @@ typedef _ReceiveDart = Pointer<Utf8> Function(double timeout);
 typedef _ExecuteC = Pointer<Utf8> Function(Pointer<Utf8> request);
 typedef _ExecuteDart = Pointer<Utf8> Function(Pointer<Utf8> request);
 
-/// Raw bindings to the `tdjson` shared library.
 class TdLib {
   TdLib._(DynamicLibrary lib)
       : _createClientId =
@@ -35,24 +34,17 @@ class TdLib {
   static TdLib? _instance;
   static bool _attempted = false;
 
-  /// Loads the bundled library once; null when it isn't shipped for this
-  /// platform or build.
   static TdLib? tryLoad() {
     if (_attempted) return _instance;
     _attempted = true;
     for (final open in _candidates()) {
       try {
         return _instance = TdLib._(open());
-      } catch (_) {
-        // Not there (or missing symbols): try the next location.
-      }
+      } catch (_) {}
     }
     return null;
   }
 
-  // Where a build may put tdjson: next to the executable (Windows, Linux,
-  // Android jniLibs), inside the app bundle (macOS/iOS, as a dylib or a
-  // framework), or linked statically into the binary.
   static List<DynamicLibrary Function()> _candidates() {
     if (Platform.isWindows) return [() => DynamicLibrary.open('tdjson.dll')];
     if (Platform.isMacOS) {
@@ -106,9 +98,6 @@ class TdLib {
   }
 }
 
-// td_receive must never be called from two threads at once, so the whole
-// process shares a single receive loop in a background isolate. It decodes
-// the JSON there to keep that work off the UI isolate.
 void _receiveLoop(SendPort port) {
   final td = TdLib.tryLoad();
   if (td == null) return;
@@ -117,13 +106,10 @@ void _receiveLoop(SendPort port) {
     if (raw == null) continue;
     try {
       port.send(jsonDecode(raw));
-    } catch (_) {
-      // Ignore a malformed event rather than killing the loop.
-    }
+    } catch (_) {}
   }
 }
 
-/// [TdTransport] over the native `tdjson` library.
 class FfiTdTransport implements TdTransport {
   FfiTdTransport._(this._td);
 
@@ -133,7 +119,6 @@ class FfiTdTransport implements TdTransport {
 
   static FfiTdTransport? _shared;
 
-  /// The process-wide transport, or null when TDLib isn't bundled.
   static FfiTdTransport? shared() {
     final existing = _shared;
     if (existing != null) return existing;
@@ -170,5 +155,4 @@ class FfiTdTransport implements TdTransport {
   Stream<Map<String, dynamic>> get events => _events.stream;
 }
 
-/// Entry point used through `td_transport_loader.dart`.
 TdTransport? openTdTransport() => FfiTdTransport.shared();

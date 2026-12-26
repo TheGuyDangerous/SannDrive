@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Checks a tdweb directory (default web/tdweb) against the SHA-256 list in
-# its PROVENANCE.txt, and that it holds no other files.
 set -euo pipefail
 
 dir="${1:-web/tdweb}"

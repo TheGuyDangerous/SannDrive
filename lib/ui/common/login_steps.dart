@@ -9,7 +9,6 @@ import '../../shared/core/clock.dart';
 import '../../shared/services/telegram/tg_client.dart';
 import 'app_credentials_dialog.dart';
 
-/// What Telegram did with the login code, in words.
 String describeCodeDelivery(AuthCodeInfo info) {
   final phone = info.phoneNumber.isEmpty ? 'your phone' : info.phoneNumber;
   final t = info.type;
@@ -38,7 +37,6 @@ String describeCodeDelivery(AuthCodeInfo info) {
   };
 }
 
-/// The label of the "send a new code" action for the next delivery method.
 String resendCodeLabel(AuthCodeType next) => switch (next.kind) {
       AuthCodeKind.sms || AuthCodeKind.firebase => 'Send the code by SMS',
       AuthCodeKind.smsWord || AuthCodeKind.smsPhrase => 'Send an SMS instead',
@@ -78,13 +76,9 @@ _Step _stepOf(AuthViewState s) {
   };
 }
 
-/// Telegram's login, one step at a time: phone number, login code, two-step
-/// password and, when Telegram asks for it, the login email. Styled by the
-/// surrounding theme so the phone and desktop shells can share it.
 class LoginSteps extends ConsumerStatefulWidget {
   const LoginSteps({super.key, this.tonalButton = false});
 
-  /// Phone layout uses a tonal primary button, desktop a filled one.
   final bool tonalButton;
 
   @override
@@ -95,8 +89,6 @@ class _LoginStepsState extends ConsumerState<LoginSteps> {
   final _field = TextEditingController();
   bool _obscure = true;
   Timer? _ticker;
-  // Whether the last build showed the resend countdown, so the tick that
-  // crosses the deadline still rebuilds into the resend button.
   bool _counting = false;
 
   @override

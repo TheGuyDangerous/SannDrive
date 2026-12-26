@@ -23,7 +23,6 @@ void showDriveMessage(BuildContext context, String message) {
     ..showSnackBar(SnackBar(content: Text(message)));
 }
 
-/// Runs a drive change and reports a failure as a snackbar.
 Future<bool> runDriveAction(
     BuildContext context, Future<void> Function() action) async {
   try {
@@ -35,7 +34,6 @@ Future<bool> runDriveAction(
   }
 }
 
-/// A one-field dialog (new folder, rename).
 Future<String?> promptText(
   BuildContext context, {
   required String title,
@@ -82,7 +80,6 @@ class _TextPromptState extends State<_TextPrompt> {
   @override
   void initState() {
     super.initState();
-    // Select the name without its extension, like file managers do.
     final dot = widget.initial.lastIndexOf('.');
     _ctrl.selection = TextSelection(
         baseOffset: 0, extentOffset: dot > 0 ? dot : widget.initial.length);
@@ -160,14 +157,11 @@ Future<bool> confirmDelete(BuildContext context, List<DriveItem> items) async {
   return ok == true;
 }
 
-/// The folder chosen in [pickFolder]; [id] null means My Drive.
 class FolderChoice {
   final String? id;
   const FolderChoice(this.id);
 }
 
-/// Lets the user pick a destination folder, leaving out [exclude] and
-/// everything under them.
 Future<FolderChoice?> pickFolder(BuildContext context, WidgetRef ref,
     {List<DriveItem> exclude = const []}) async {
   final all = await ref.read(driveControllerProvider.notifier).folders();
@@ -228,9 +222,6 @@ Future<List<String>?> promptTags(BuildContext context, DriveItem item) async {
   return DriveCaption.parseTags(text);
 }
 
-/// Downloads [item] and hands it to the user: a save dialog on desktop, the
-/// share sheet (Save to Files, other apps) on phones, a browser download on
-/// the web.
 Future<void> deliverFile(
     BuildContext context, WidgetRef ref, DriveItem item) async {
   final downloads = ref.read(downloadsProvider.notifier);
@@ -280,8 +271,6 @@ Future<void> deliverFile(
   ));
 }
 
-/// Uploads a whole local folder into the open drive folder, keeping its
-/// sub-folders.
 Future<void> uploadFolder(BuildContext context, WidgetRef ref) async {
   final dir = await FilePicker.platform
       .getDirectoryPath(dialogTitle: 'Choose a folder to upload');

@@ -12,7 +12,6 @@ void _configureTdlib() {
     debugPrint('tdjson: not bundled in this build');
     return;
   }
-  // TDLib logs to stderr; keep it to errors and warnings.
   td.execute({'@type': 'setLogVerbosityLevel', 'new_verbosity_level': 1});
   if (kDebugMode) {
     final version = td.execute({'@type': 'getOption', 'name': 'version'});

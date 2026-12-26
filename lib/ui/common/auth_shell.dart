@@ -7,14 +7,11 @@ import '../../theme/app_theme.dart';
 import '../../theme/desktop_theme.dart';
 import 'brand_mark.dart';
 
-/// The frame around the sign-in and setup screens: a centred card on
-/// desktop (TelDrive style), the brand page on phones (Freelexity style).
 class AuthShell extends StatelessWidget {
   const AuthShell({super.key, required this.child, this.desktop});
 
   final Widget child;
 
-  /// Forces one layout; null follows [useDesktopLayout].
   final bool? desktop;
 
   @override

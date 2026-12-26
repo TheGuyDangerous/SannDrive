@@ -32,7 +32,6 @@ void main() {
   setUp(() {
     td = FakeTdlib();
     env = FakeTdlibEnvironment(onWipe: () {
-      // The database (and the session in it) is gone.
       td.databaseKey = null;
       td.loggedIn = false;
     });
@@ -99,7 +98,6 @@ void main() {
 
       expect(env.wipes, 1);
       expect(td.sent('close'), hasLength(1));
-      // The fresh TDLib client opens a new database with the current key.
       expect(td.lastClientId, 2);
       expect(td.databaseKey, env.key);
     });
